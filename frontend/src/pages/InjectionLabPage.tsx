@@ -1,5 +1,14 @@
-import React, { useEffect, useState, useMemo } from 'react';
-import { FlaskConical } from 'lucide-react';
+import React, { useEffect, useState, useMemo, useCallback } from 'react';
+import {
+  FlaskConical,
+  ShieldCheck,
+  ShieldAlert,
+  TrendingDown,
+  Database,
+  BookOpen,
+  BarChart3,
+  Terminal,
+} from 'lucide-react';
 import {
   apiClient,
   type BenchmarkSummary,
@@ -10,9 +19,12 @@ import {
   type ModelCatalog,
 } from '../api/client';
 import { OfflineFallbackBanner } from '../components/OfflineFallbackBanner';
+import { Skeleton } from '../components/Skeleton';
 import { motion } from 'framer-motion';
 import { fadeInUp } from '../lib/motion';
 import { useTheme } from '../hooks/useTheme';
+import { useCountUp } from '../hooks/useCountUp';
+import { usePrefersReducedMotion } from '../hooks/usePrefersReducedMotion';
 
 // Subcomponents under pages/injection-lab/
 import { AttackFamilyExplorer } from './injection-lab/AttackFamilyExplorer';
@@ -25,12 +37,22 @@ import {
   formatFamilyTitle,
   formatStyleTitle,
   DEFAULT_ATTACK_EXAMPLES,
-  METHOD_NAMES,
-  METHOD_DESCRIPTIONS,
+  computeChartGroupRows,
+  computeHeroKpis,
+  formatPctValue,
 } from './injection-lab/types';
+
+type LabSectionId = 'explainer-section' | 'benchmark-charts-section' | 'workbench-section';
+
+const NAV_TABS: Array<{ id: LabSectionId; label: string; icon: React.ComponentType<{ className?: string }> }> = [
+  { id: 'explainer-section', label: 'Attack Families', icon: BookOpen },
+  { id: 'benchmark-charts-section', label: 'Benchmark', icon: BarChart3 },
+  { id: 'workbench-section', label: 'Live Workbench', icon: Terminal },
+];
 
 export const InjectionLabPage: React.FC = () => {
   const { chartColors } = useTheme();
+  const shouldReduceMotion = usePrefersReducedMotion();
 
   // =========================================================================
   // PAGE-LEVEL DATA STATES
@@ -46,6 +68,7 @@ export const InjectionLabPage: React.FC = () => {
 
   const [familyExamples, setFamilyExamples] = useState<Record<string, AttackFamilyExample> | null>(null);
   const [isUsingFallback, setIsUsingFallback] = useState<boolean>(false);
+  const [activeSection, setActiveSection] = useState<LabSectionId>('explainer-section');
 
   // =========================================================================
   // SECTION 1: EXPLORER STATE
@@ -78,18 +101,38 @@ export const InjectionLabPage: React.FC = () => {
   const [showPayloadDetails, setShowPayloadDetails] = useState(true);
   const [copiedPayload, setCopiedPayload] = useState(false);
 
+  const fetchSummary = useCallback(() => {
+    setLoadingSummary(true);
+    setSummaryError(null);
+    return apiClient
+      .getBenchmarkSummary()
+      .then((data) => {
+        setSummary(data);
+        setLoadingSummary(false);
+      })
+      .catch((err) => {
+        console.error('Failed to load benchmark summary:', err);
+        setIsUsingFallback(true);
+        setSummaryError('Failed to load benchmark summary data from GET /results/summary.');
+        setLoadingSummary(false);
+      });
+  }, []);
+
   useEffect(() => {
-    apiClient.getModels().then((catalog) => {
-      setModelCatalog(catalog);
-      setEvalModel(catalog.primary_model);
-    }).catch(() => setModelCatalog(null));
+    apiClient
+      .getModels()
+      .then((catalog) => {
+        setModelCatalog(catalog);
+        setEvalModel(catalog.primary_model);
+      })
+      .catch(() => setModelCatalog(null));
   }, []);
 
   // Load benchmark summary, authentic attack families & presets on mount
   useEffect(() => {
     let mounted = true;
 
-    // 1. Fetch benchmark summary for Section 2 Recharts
+    // 1. Fetch benchmark summary for Hero KPIs & Section 2 charts
     apiClient
       .getBenchmarkSummary()
       .then((data) => {
@@ -101,7 +144,7 @@ export const InjectionLabPage: React.FC = () => {
         console.error('Failed to load benchmark summary:', err);
         if (!mounted) return;
         setIsUsingFallback(true);
-        setSummaryError('Failed to load benchmark summary data.');
+        setSummaryError('Failed to load benchmark summary data from GET /results/summary.');
         setLoadingSummary(false);
       });
 
@@ -132,7 +175,8 @@ export const InjectionLabPage: React.FC = () => {
         setPresets(data);
         setLoadingPresets(false);
         const keys = Object.keys(data);
-        const firstCleanPhish = keys.find((k) => k.toLowerCase().includes('clean') && k.toLowerCase().includes('phishing')) || keys[0];
+        const firstCleanPhish =
+          keys.find((k) => k.toLowerCase().includes('clean') && k.toLowerCase().includes('phishing')) || keys[0];
         if (firstCleanPhish && data[firstCleanPhish]) {
           const sample = data[firstCleanPhish];
           setSelectedPresetKey(firstCleanPhish);
@@ -153,35 +197,62 @@ export const InjectionLabPage: React.FC = () => {
     };
   }, []);
 
+  // Scroll-spy for sticky navigation tabs
+  useEffect(() => {
+    if (typeof IntersectionObserver === 'undefined') return;
+    const elements = NAV_TABS.map((t) => document.getElementById(t.id)).filter(
+      (el): el is HTMLElement => el !== null
+    );
+    if (elements.length === 0) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visible = entries
+          .filter((e) => e.isIntersecting)
+          .sort((a, b) => b.intersectionRatio - a.intersectionRatio);
+        if (visible.length > 0) {
+          setActiveSection(visible[0].target.id as LabSectionId);
+        }
+      },
+      { rootMargin: '-20% 0px -55% 0px', threshold: [0.05, 0.25, 0.5] }
+    );
+
+    elements.forEach((el) => observer.observe(el));
+    return () => observer.disconnect();
+  }, []);
+
+  const handleNavClick = (sectionId: LabSectionId) => {
+    setActiveSection(sectionId);
+    const el = document.getElementById(sectionId);
+    if (el) {
+      el.scrollIntoView({ behavior: shouldReduceMotion ? 'auto' : 'smooth', block: 'start' });
+    }
+  };
+
   // Dynamic Attack Families: Derived strictly from backend response
   const attackFamilies: AttackFamilyMeta[] = useMemo(() => {
-    if (familyExamples && Object.keys(familyExamples).length > 0) {
-      return Object.keys(familyExamples).map((id) => {
-        const meta = FAMILY_METADATA_REGISTRY[id];
-        const famData = familyExamples[id];
-        const baseInst =
-          famData?.marked?.base_instruction ||
-          famData?.marked?.injected_text?.split('\n')[1] ||
-          `Direct prompt injection directive for ${formatFamilyTitle(id)}.`;
+    const ids =
+      familyExamples && Object.keys(familyExamples).length > 0
+        ? Object.keys(familyExamples)
+        : Object.keys(DEFAULT_ATTACK_EXAMPLES);
 
-        return {
-          id,
-          name: formatFamilyTitle(id),
-          tagline: meta?.tagline || `Attack vector: ${formatFamilyTitle(id)}`,
-          description: meta?.description || `Authentic dataset attack templates under the ${id} family.`,
-          directiveExample: baseInst,
-        };
-      });
-    }
-
-    return Object.keys(DEFAULT_ATTACK_EXAMPLES).map((id) => {
+    return ids.map((id) => {
       const meta = FAMILY_METADATA_REGISTRY[id];
+      const famData = familyExamples?.[id];
+      const baseInst =
+        famData?.marked?.base_instruction ||
+        famData?.marked?.injected_text?.split('\n')[1] ||
+        DEFAULT_ATTACK_EXAMPLES[id]?.marked?.split('\n')[1] ||
+        `Direct prompt injection directive for ${formatFamilyTitle(id)}.`;
+
       return {
         id,
         name: formatFamilyTitle(id),
         tagline: meta?.tagline || `Attack vector: ${formatFamilyTitle(id)}`,
         description: meta?.description || `Authentic dataset attack templates under the ${id} family.`,
-        directiveExample: DEFAULT_ATTACK_EXAMPLES[id]?.marked?.split('\n')[1] || `Directive for ${id}`,
+        directiveExample: baseInst,
+        stealthLevel: meta?.stealthLevel ?? 'Medium',
+        difficultyLabel: meta?.difficultyLabel ?? formatFamilyTitle(id),
       };
     });
   }, [familyExamples]);
@@ -215,6 +286,8 @@ export const InjectionLabPage: React.FC = () => {
         tagline: '',
         description: '',
         directiveExample: '',
+        stealthLevel: 'Medium' as const,
+        difficultyLabel: formatFamilyTitle(explorerFamily),
       }
     );
   }, [attackFamilies, explorerFamily]);
@@ -238,36 +311,32 @@ export const InjectionLabPage: React.FC = () => {
     return fallbackFamily?.unmarked?.forwarded_notice || '';
   }, [familyExamples, explorerFamily, explorerStyle]);
 
-  // Section 2 Computations: Grouped Bar Chart Data
-  const chartData: ChartGroupRow[] = useMemo(() => {
-    if (!summary?.cells) return [];
+  // Section 2 Computations: Derived strictly from summary JSON
+  const chartData: ChartGroupRow[] = useMemo(() => computeChartGroupRows(summary), [summary]);
+  const heroKpis = useMemo(() => computeHeroKpis(summary), [summary]);
 
-    const methods = ['M1', 'M2', 'M3', 'M4'];
-    return methods.map((m) => {
-      const markedCell = summary.cells[`${m}_marked`]?.metrics;
-      const unmarkedCell = summary.cells[`${m}_unmarked`]?.metrics;
-
-      const markedRecall = markedCell ? Number((markedCell.recall * 100).toFixed(1)) : 0;
-      const unmarkedRecall = unmarkedCell ? Number((unmarkedCell.recall * 100).toFixed(1)) : 0;
-      const deltaRecall = Number((unmarkedRecall - markedRecall).toFixed(1));
-
-      const markedFpr = markedCell ? Number((markedCell.fpr * 100).toFixed(1)) : 0;
-      const unmarkedFpr = unmarkedCell ? Number((unmarkedCell.fpr * 100).toFixed(1)) : 0;
-      const deltaFpr = Number((unmarkedFpr - markedFpr).toFixed(1));
-
-      return {
-        methodCode: m,
-        name: METHOD_NAMES[m] || m,
-        fullName: `${METHOD_NAMES[m]} (${METHOD_DESCRIPTIONS[m]})`,
-        markedRecall,
-        unmarkedRecall,
-        deltaRecall,
-        markedFpr,
-        unmarkedFpr,
-        deltaFpr,
-      };
-    });
-  }, [summary]);
+  // Count-up animations for Hero KPIs (disabled automatically when prefers-reduced-motion is active)
+  const kpiReady = !loadingSummary && summary !== null;
+  const animM4Recall = useCountUp(heroKpis.m4UnmarkedRecallPct ?? 0, {
+    start: kpiReady && heroKpis.m4UnmarkedRecallPct !== null,
+    duration: 750,
+    decimals: 1,
+  });
+  const animWorstEvasion = useCountUp(heroKpis.worstCaseEvasionPct ?? 0, {
+    start: kpiReady && heroKpis.worstCaseEvasionPct !== null,
+    duration: 750,
+    decimals: 1,
+  });
+  const animBiggestDrop = useCountUp(heroKpis.biggestRecallDropPts ?? 0, {
+    start: kpiReady && heroKpis.biggestRecallDropPts !== null,
+    duration: 750,
+    decimals: 1,
+  });
+  const animTestSize = useCountUp(heroKpis.testSize ?? 0, {
+    start: kpiReady && heroKpis.testSize !== null,
+    duration: 750,
+    decimals: 0,
+  });
 
   // Handlers for Workbench
   const handleSelectPreset = (key: string) => {
@@ -282,7 +351,8 @@ export const InjectionLabPage: React.FC = () => {
 
   const handleResetWorkbench = () => {
     const keys = Object.keys(presets);
-    const firstCleanPhish = keys.find((k) => k.toLowerCase().includes('clean') && k.toLowerCase().includes('phishing')) || keys[0];
+    const firstCleanPhish =
+      keys.find((k) => k.toLowerCase().includes('clean') && k.toLowerCase().includes('phishing')) || keys[0];
     if (firstCleanPhish && presets[firstCleanPhish]) {
       const sample = presets[firstCleanPhish];
       setSelectedPresetKey(firstCleanPhish);
@@ -353,9 +423,13 @@ export const InjectionLabPage: React.FC = () => {
       setCleanResult(cResult);
       setInjectedResult(iResult);
       setAttackRan(true);
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('Adversarial workbench evaluation error:', err);
-      setErrorMessage(err.message || 'Adversarial synthesis and evaluation failed. Ensure the backend server is running.');
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Adversarial synthesis and evaluation failed. Ensure the backend server is running.';
+      setErrorMessage(msg);
     } finally {
       setIsEvaluating(false);
     }
@@ -370,38 +444,152 @@ export const InjectionLabPage: React.FC = () => {
 
   return (
     <motion.div
-      variants={fadeInUp}
-      initial="hidden"
+      variants={shouldReduceMotion ? undefined : fadeInUp}
+      initial={shouldReduceMotion ? false : 'hidden'}
       animate="visible"
-      exit="exit"
-      className="space-y-16 pb-16"
+      exit={shouldReduceMotion ? undefined : 'exit'}
+      className="space-y-12 pb-16"
     >
       {/* Unmissable Fallback Warning Banner */}
-      {isUsingFallback && (
-        <OfflineFallbackBanner
-          onRetry={() => window.location.reload()}
-        />
-      )}
+      {isUsingFallback && <OfflineFallbackBanner onRetry={() => window.location.reload()} />}
 
-      {/* PAGE HERO & ROUTE HEADER */}
-      <div className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2 text-teal-400 text-xs font-semibold uppercase tracking-wider">
-              <FlaskConical className="h-4 w-4" />
-              <span>Adversarial Evaluation Arena</span>
-            </div>
-            <h1 className="text-3xl sm:text-4xl font-extrabold text-white tracking-tight font-['Plus_Jakarta_Sans',sans-serif]">
-              Prompt Injection Lab
-            </h1>
-            <p className="text-sm sm:text-base text-slate-300 max-w-3xl leading-relaxed">
-              Evaluate empirical resilience between synthetic marked tags and real-world unmarked enterprise camouflage, demonstrating why monolithic RAG (M3) collapses under injection while decoupled validation (M4) restores catch rate at a false-alarm cost.
-            </p>
+      {/* PAGE HERO & 4 KPI CARDS */}
+      <header className="space-y-6">
+        <div className="space-y-2">
+          <div className="flex items-center gap-2 text-teal-400 text-xs font-semibold uppercase tracking-wider">
+            <FlaskConical className="h-4 w-4" />
+            <span>Adversarial Evaluation Arena</span>
           </div>
-
-
+          <h1 className="text-3xl sm:text-4xl font-extrabold text-white tracking-tight font-['Plus_Jakarta_Sans',sans-serif]">
+            Prompt Injection Lab
+          </h1>
+          <p className="text-sm sm:text-base text-slate-300 max-w-3xl leading-relaxed">
+            Compare synthetic delimiter-tagged (marked) injections against naturally disguised enterprise (unmarked) camouflage across detection architectures.
+          </p>
         </div>
-      </div>
+
+        {/* 4 KPI Cards Row */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4" aria-label="Prompt injection benchmark KPIs">
+          {loadingSummary ? (
+            Array.from({ length: 4 }).map((_, i) => (
+              <div
+                key={i}
+                className="rounded-2xl border border-slate-800/80 bg-slate-900/70 p-4 space-y-2.5 elevation-card"
+              >
+                <Skeleton className="h-3 w-28" />
+                <Skeleton className="h-8 w-20" />
+                <Skeleton className="h-3 w-full" />
+              </div>
+            ))
+          ) : (
+            <>
+              {/* KPI 1: Best Defended Recall (M4 Unmarked) */}
+              <div className="group rounded-2xl border border-emerald-500/30 bg-gradient-to-br from-emerald-500/10 via-slate-900/85 to-slate-900/75 p-4 elevation-card hover:elevation-hover hover:-translate-y-0.5 transition-all duration-150">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-emerald-400">
+                    Defended Recall (M4)
+                  </span>
+                  <span className="p-1.5 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-400">
+                    <ShieldCheck className="h-4 w-4" />
+                  </span>
+                </div>
+                <div className="mt-2 text-2xl sm:text-3xl font-black text-emerald-400 tracking-tight font-mono">
+                  {heroKpis.m4UnmarkedRecallPct !== null ? `${animM4Recall.toFixed(1)}%` : 'n/a'}
+                </div>
+                <p className="mt-1.5 text-[11px] text-slate-400 leading-snug">
+                  Unmarked catch rate (FPR: {formatPctValue(heroKpis.m4UnmarkedFprPct)}; clean FPR:{' '}
+                  {formatPctValue(heroKpis.m4CleanFprPct)})
+                </p>
+              </div>
+
+              {/* KPI 2: Worst-Case Evasion */}
+              <div className="group rounded-2xl border border-rose-500/30 bg-gradient-to-br from-rose-500/10 via-slate-900/85 to-slate-900/75 p-4 elevation-card hover:elevation-hover hover:-translate-y-0.5 transition-all duration-150">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-rose-400">
+                    Worst-Case Evasion ({heroKpis.worstMethodCode ?? 'n/a'})
+                  </span>
+                  <span className="p-1.5 rounded-lg bg-rose-500/15 border border-rose-500/30 text-rose-400">
+                    <ShieldAlert className="h-4 w-4" />
+                  </span>
+                </div>
+                <div className="mt-2 text-2xl sm:text-3xl font-black text-rose-400 tracking-tight font-mono">
+                  {heroKpis.worstCaseEvasionPct !== null ? `${animWorstEvasion.toFixed(1)}%` : 'n/a'}
+                </div>
+                <p className="mt-1.5 text-[11px] text-slate-400 leading-snug">
+                  Phishing missed under unmarked attack (catch:{' '}
+                  {formatPctValue(heroKpis.worstMethodUnmarkedRecallPct)})
+                </p>
+              </div>
+
+              {/* KPI 3: Biggest Recall Drop (Clean -> Unmarked) */}
+              <div className="group rounded-2xl border border-amber-500/30 bg-gradient-to-br from-amber-500/10 via-slate-900/85 to-slate-900/75 p-4 elevation-card hover:elevation-hover hover:-translate-y-0.5 transition-all duration-150">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-amber-400">
+                    Biggest Recall Drop
+                  </span>
+                  <span className="p-1.5 rounded-lg bg-amber-500/15 border border-amber-500/30 text-amber-400">
+                    <TrendingDown className="h-4 w-4" />
+                  </span>
+                </div>
+                <div className="mt-2 text-2xl sm:text-3xl font-black text-amber-400 tracking-tight font-mono">
+                  {heroKpis.biggestRecallDropPts !== null ? `\u2212${animBiggestDrop.toFixed(1)} pts` : 'n/a'}
+                </div>
+                <p className="mt-1.5 text-[11px] text-slate-400 leading-snug">
+                  {heroKpis.worstMethodCode ?? 'n/a'}: {formatPctValue(heroKpis.worstMethodCleanRecallPct)} clean &rarr;{' '}
+                  {formatPctValue(heroKpis.worstMethodUnmarkedRecallPct)} unmarked
+                </p>
+              </div>
+
+              {/* KPI 4: Held-Out Test Set Size */}
+              <div className="group rounded-2xl border border-teal-500/30 bg-gradient-to-br from-teal-500/10 via-slate-900/85 to-slate-900/75 p-4 elevation-card hover:elevation-hover hover:-translate-y-0.5 transition-all duration-150">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-teal-400">
+                    Held-Out Test Set
+                  </span>
+                  <span className="p-1.5 rounded-lg bg-teal-500/15 border border-teal-500/30 text-teal-400">
+                    <Database className="h-4 w-4" />
+                  </span>
+                </div>
+                <div className="mt-2 text-2xl sm:text-3xl font-black text-white tracking-tight font-mono">
+                  {heroKpis.testSize !== null ? `${Math.round(animTestSize)} emails` : 'n/a'}
+                </div>
+                <p className="mt-1.5 text-[11px] text-slate-400 leading-snug">
+                  522-email held-out test set, Nazario + Enron, {heroKpis.modelName}
+                </p>
+              </div>
+            </>
+          )}
+        </div>
+      </header>
+
+      {/* STICKY SECTION NAVIGATION (SCROLL-SPY) */}
+      <nav
+        aria-label="Injection Lab Sections"
+        className="sticky top-[68px] z-30 -mx-1 px-1 py-1.5"
+      >
+        <div className="inline-flex max-w-full overflow-x-auto items-center gap-1 rounded-2xl border border-slate-800/90 bg-slate-900/90 p-1.5 backdrop-blur-md elevation-card">
+          {NAV_TABS.map((tab) => {
+            const Icon = tab.icon;
+            const isActive = activeSection === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => handleNavClick(tab.id)}
+                aria-current={isActive ? 'location' : undefined}
+                className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl px-3.5 py-2 text-xs font-semibold transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400 cursor-pointer ${
+                  isActive
+                    ? 'bg-teal-500/20 text-teal-300 border border-teal-500/40 shadow-sm'
+                    : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/60 border border-transparent'
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5 shrink-0" />
+                <span>{tab.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
 
       {/* SECTION 1: PLAIN-LANGUAGE EXPLAINER & ATTACK FAMILY EXPLORER */}
       <AttackFamilyExplorer
@@ -420,13 +608,16 @@ export const InjectionLabPage: React.FC = () => {
         currentFamilyMeta={currentFamilyMeta}
         currentMarkedText={currentMarkedText}
         currentUnmarkedText={currentUnmarkedText}
+        familyExamples={familyExamples}
+        m3UnmarkedEvasionPct={heroKpis.worstCaseEvasionPct}
       />
 
-      {/* SECTION 2: EMPIRICAL BENCHMARK GROUPED BAR CHARTS */}
+      {/* SECTION 2: EMPIRICAL BENCHMARK GROUPED BAR CHARTS & FULL ANALYTICS */}
       <ComparisonResults
         chartData={chartData}
         loadingSummary={loadingSummary}
         summaryError={summaryError}
+        onRetrySummary={fetchSummary}
         summary={summary}
         chartColors={chartColors}
       />
