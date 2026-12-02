@@ -361,32 +361,15 @@ export const DashboardPage: React.FC = () => {
         />
       </motion.section>
 
-      {/* SECTION 3: METRICS TABLE */}
+      {/* SECTION 3: PERFORMANCE CHARTS (With Visible On-Chart Latency Pilot Spike Callout) */}
       <motion.section
         variants={fadeInUp}
         initial="hidden"
         whileInView="visible"
         viewport={{ once: true, amount: 0.08, margin: "-20px" }}
+        className="min-w-0 w-full"
       >
-        <div key={`table-${filterKey}`} className="transition-opacity duration-200">
-          <MetricsTable
-            isLoading={isLoading}
-            sortedRows={sortedRows}
-            sortField={sortField}
-            sortDirection={sortDirection}
-            onSort={handleSort}
-          />
-        </div>
-      </motion.section>
-
-      {/* SECTION 4: PERFORMANCE CHARTS (With Visible On-Chart Latency Pilot Spike Callout) */}
-      <motion.section
-        variants={fadeInUp}
-        initial="hidden"
-        whileInView="visible"
-        viewport={{ once: true, amount: 0.08, margin: "-20px" }}
-      >
-        <div key={`charts-${filterKey}`} className="transition-opacity duration-200">
+        <div key={`charts-${filterKey}`} className="transition-opacity duration-200 min-w-0 w-full">
           <PerformanceCharts
             isLoading={isLoading}
             chartData={chartData}
@@ -397,14 +380,15 @@ export const DashboardPage: React.FC = () => {
         </div>
       </motion.section>
 
-      {/* SECTION 5: CONFUSION MATRIX HEATMAP */}
+      {/* SECTION 4: CONFUSION MATRIX HEATMAP */}
       <motion.section
         variants={fadeInUp}
         initial="hidden"
         whileInView="visible"
         viewport={{ once: true, amount: 0.08, margin: "-20px" }}
+        className="min-w-0 w-full"
       >
-        <div key={`heatmap-${filterKey}`} className="transition-opacity duration-200">
+        <div key={`heatmap-${filterKey}`} className="transition-opacity duration-200 min-w-0 w-full">
           <ConfusionMatrixHeatmap
             isLoading={isLoading}
             filteredRows={filteredRows}
@@ -417,7 +401,7 @@ export const DashboardPage: React.FC = () => {
         </div>
       </motion.section>
 
-      {/* SECTION 6: COLLAPSIBLE WORST MISTAKES */}
+      {/* SECTION 5: COLLAPSIBLE WORST MISTAKES */}
       <motion.section
         variants={fadeInUp}
         initial="hidden"
@@ -434,7 +418,7 @@ export const DashboardPage: React.FC = () => {
         />
       </motion.section>
 
-      {/* SECTION 7: SIGNIFICANCE STRIP & MCNEMAR HYPOTHESIS TESTS */}
+      {/* SECTION 6: SIGNIFICANCE STRIP & MCNEMAR HYPOTHESIS TESTS */}
       <motion.section
         variants={fadeInUp}
         initial="hidden"
@@ -447,6 +431,25 @@ export const DashboardPage: React.FC = () => {
           setShowMcNemar={setShowMcNemar}
           sortedMcNemar={sortedMcNemar}
         />
+      </motion.section>
+
+      {/* SECTION 7: METRICS TABLE */}
+      <motion.section
+        variants={fadeInUp}
+        initial="hidden"
+        whileInView="visible"
+        viewport={{ once: true, amount: 0.08, margin: "-20px" }}
+        className="min-w-0 w-full"
+      >
+        <div key={`table-${filterKey}`} className="transition-opacity duration-200 min-w-0 w-full">
+          <MetricsTable
+            isLoading={isLoading}
+            sortedRows={sortedRows}
+            sortField={sortField}
+            sortDirection={sortDirection}
+            onSort={handleSort}
+          />
+        </div>
       </motion.section>
     </motion.div>
   );
