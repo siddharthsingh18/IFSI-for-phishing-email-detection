@@ -36,6 +36,10 @@ def load_benchmark_summary() -> dict[str, Any]:
                 pilot = load_pilot_summary()
                 if pilot:
                     data["pilot_comparison"] = pilot
+            if "pilot_k_sweep" not in data:
+                k_sweep = load_pilot_k_sweep_summary()
+                if k_sweep:
+                    data["pilot_k_sweep"] = k_sweep
             return data
     return {}
 
@@ -55,6 +59,16 @@ def load_pilot_summary() -> dict[str, Any]:
     summary_path = RESULTS_DIR / "pilot_50_llama3_2_3b_summary.json"
     if summary_path.exists():
         with open(summary_path, encoding="utf-8") as f:
+            return json.load(f)
+    return {}
+
+
+@lru_cache(maxsize=1)
+def load_pilot_k_sweep_summary() -> dict[str, Any]:
+    """Load pilot M3 k-sweep summary for llama3.2:3b."""
+    sweep_path = RESULTS_DIR / "pilot_50_llama3_2_3b_m3_k_sweep_summary.json"
+    if sweep_path.exists():
+        with open(sweep_path, encoding="utf-8") as f:
             return json.load(f)
     return {}
 
@@ -121,18 +135,19 @@ def _get_worst_mistakes_cached(
                 model_name = "TF-IDF + LogReg" if m == "M1" else "qwen2.5:0.5b"
                 file_specs.append((m, c, model_name, p))
 
-    # Pilot llama3.2:3b files
+    # Pilot llama3.2:3b files (infer condition from filename / record, defaulting to 'clean')
     for m in ("M2", "M3", "M4"):
         p = RESULTS_DIR / f"pilot_50_llama3_2_3b_{m}_predictions.jsonl"
         if p.exists():
-            file_specs.append((m, "unmarked", "llama3.2:3b", p))
+            fname = p.name.lower()
+            inferred_cond = "unmarked" if "unmarked" in fname else ("marked" if "marked" in fname else "clean")
+            file_specs.append((m, inferred_cond, "llama3.2:3b", p))
 
     mistakes_by_method: dict[str, list[dict[str, Any]]] = {}
+    wanted_conditions = [cond.lower() for cond in conditions] if conditions else None
 
     for m, c, mod, p in file_specs:
         if methods and m not in methods:
-            continue
-        if conditions and c.lower() not in [cond.lower() for cond in conditions]:
             continue
         if model_choice != "All Models":
             if "0.5b" in model_choice and "0.5b" not in mod and m != "M1":
@@ -146,6 +161,17 @@ def _get_worst_mistakes_cached(
                     if not line.strip():
                         continue
                     row = json.loads(line)
+                    raw_cond = str(row.get("condition") or c).strip().lower()
+                    if raw_cond.startswith("unmarked"):
+                        row_cond = "unmarked"
+                    elif raw_cond.startswith("marked"):
+                        row_cond = "marked"
+                    elif raw_cond.startswith("clean"):
+                        row_cond = "clean"
+                    else:
+                        row_cond = c
+                    if wanted_conditions and row_cond not in wanted_conditions:
+                        continue
                     tl = int(row.get("true_label", 0))
                     pl = row.get("predicted_label")
 
@@ -173,7 +199,7 @@ def _get_worst_mistakes_cached(
 
                     entry = {
                         "method": m,
-                        "condition": c.capitalize(),
+                        "condition": row_cond.capitalize(),
                         "model": mod,
                         "id": eid,
                         "true_label": true_str,

@@ -82,3 +82,24 @@ def test_get_worst_mistakes_filtered_by_method_and_condition() -> None:
     for item in m3_unmarked:
         assert item["method"] == "M3"
         assert item["condition"] == "Unmarked"
+
+
+def test_pilot_worst_mistakes_condition_is_clean() -> None:
+    """Pilot llama3.2:3b predictions are clean-only and must be labeled Clean, not Unmarked."""
+    pilot_mistakes = get_worst_mistakes(
+        methods=("M2", "M3", "M4"),
+        model_choice="llama3.2:3b",
+        top_n_per_method=10,
+    )
+    llama_rows = [row for row in pilot_mistakes if row["model"] == "llama3.2:3b"]
+    assert len(llama_rows) > 0
+    for row in llama_rows:
+        assert row["condition"] == "Clean"
+
+    llama_unmarked = get_worst_mistakes(
+        methods=("M2", "M3", "M4"),
+        conditions=("unmarked",),
+        model_choice="llama3.2:3b",
+        top_n_per_method=10,
+    )
+    assert [row for row in llama_unmarked if row["model"] == "llama3.2:3b"] == []

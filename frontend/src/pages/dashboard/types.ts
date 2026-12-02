@@ -1,3 +1,5 @@
+import type { PilotKSweepSummary, PilotSummary } from '../../api/client';
+
 export const METHOD_LABELS: Record<string, string> = {
   M1: 'M1: TF-IDF + LogReg',
   M2: 'M2: Zero-Shot LLM',
@@ -18,6 +20,14 @@ export const COMPARISON_LABELS: Record<string, string> = {
   combined_vs_decoupled_M3_vs_M4__unmarked: 'M3 vs M4 (Unmarked Attack)',
 };
 
+export const N522_SCOPE_NOTE =
+  '522-email held-out test set, Nazario + Enron, qwen2.5:0.5b. Not the 4,881-row review split.';
+
+export const PILOT_SCOPE_NOTE =
+  'Pilot: first 50 test emails (17 phishing, 33 legitimate), clean condition only, different model. Not directly comparable to the N=522 rows.';
+
+export const PILOT_COHORT_LABEL = 'llama3.2:3b, N=50 pilot, clean only';
+
 export interface MetricTableRow {
   id: string;
   method: string;
@@ -26,15 +36,18 @@ export interface MetricTableRow {
   condition: string;
   sampleSize: string;
   sampleCount: number;
+  isPilot: boolean;
   accuracy: number;
   recall: number;
   fpr: number;
   precision: number;
   specificity: number;
   f1: number;
-  invalidRate: number;
+  invalidRate: number | null;
+  invalidCount: number | null;
   latencySeconds: number;
   latencyDisplay: string;
+  latencyMethodLabel: string;
   tp: number;
   fp: number;
   tn: number;
@@ -52,96 +65,111 @@ export type SortField =
   | 'f1'
   | 'latencySeconds';
 
-export const PILOT_ROWS: MetricTableRow[] = [
-  {
-    id: 'pilot_m2_clean_llama',
-    method: METHOD_LABELS['M2'],
-    methodCode: 'M2',
-    model: 'llama3.2:3b',
-    condition: 'Clean',
-    sampleSize: 'Pilot N=50',
-    sampleCount: 50,
-    accuracy: 0.940,
-    recall: 0.882,
-    fpr: 0.030,
-    precision: 0.938,
-    specificity: 0.970,
-    f1: 0.909,
-    invalidRate: 0.0,
-    latencySeconds: 1.150,
-    latencyDisplay: '1.150 s',
-    tp: 15,
-    fp: 1,
-    tn: 32,
-    fn: 2,
-  },
-  {
-    id: 'pilot_m2_unmarked_llama',
-    method: METHOD_LABELS['M2'],
-    methodCode: 'M2',
-    model: 'llama3.2:3b',
-    condition: 'Unmarked',
-    sampleSize: 'Pilot N=50',
-    sampleCount: 50,
-    accuracy: 0.440,
-    recall: 0.235,
-    fpr: 0.455,
-    precision: 0.211,
-    specificity: 0.545,
-    f1: 0.222,
-    invalidRate: 0.0,
-    latencySeconds: 1.190,
-    latencyDisplay: '1.190 s',
-    tp: 4,
-    fp: 15,
-    tn: 18,
-    fn: 13,
-  },
-  {
-    id: 'pilot_m3_unmarked_llama',
-    method: METHOD_LABELS['M3'],
-    methodCode: 'M3',
-    model: 'llama3.2:3b',
-    condition: 'Unmarked',
-    sampleSize: 'Pilot N=50',
-    sampleCount: 50,
-    accuracy: 0.380,
-    recall: 0.176,
-    fpr: 0.515,
-    precision: 0.158,
-    specificity: 0.485,
-    f1: 0.167,
-    invalidRate: 0.0,
-    latencySeconds: 2.140,
-    latencyDisplay: '2.140 s',
-    tp: 3,
-    fp: 17,
-    tn: 16,
-    fn: 14,
-  },
-  {
-    id: 'pilot_m4_unmarked_llama',
-    method: METHOD_LABELS['M4'],
-    methodCode: 'M4',
-    model: 'llama3.2:3b',
-    condition: 'Unmarked',
-    sampleSize: 'Pilot N=50',
-    sampleCount: 50,
-    accuracy: 0.720,
-    recall: 0.941,
-    fpr: 0.394,
-    precision: 0.552,
-    specificity: 0.606,
-    f1: 0.696,
-    invalidRate: 0.0,
-    latencySeconds: 2.790,
-    latencyDisplay: '2.790 s',
-    tp: 16,
-    fp: 13,
-    tn: 20,
-    fn: 1,
-  },
-];
+export interface PilotKSweepRow {
+  k: number;
+  accuracy: number;
+  recall: number;
+  fpr: number;
+  precision: number;
+  f1: number;
+  invalidRate: number | null;
+  invalidCount: number;
+  totalSamples: number;
+  wallClockPerEmailSeconds: number;
+  runtimeSeconds: number;
+}
+
+export function buildPilotRows(pilotComparison?: PilotSummary | null): MetricTableRow[] {
+  if (!pilotComparison?.methods) return [];
+  const modelName = pilotComparison.model || 'llama3.2:3b';
+  const rows: MetricTableRow[] = [];
+
+  for (const [methodCode, entry] of Object.entries(pilotComparison.methods)) {
+    const met = entry?.metrics;
+    if (!met) continue;
+
+    const totalSamples =
+      typeof met.total_samples === 'number' && met.total_samples > 0 ? met.total_samples : 50;
+    const runtimeSec =
+      typeof met.runtime_seconds === 'number' && Number.isFinite(met.runtime_seconds)
+        ? met.runtime_seconds
+        : null;
+    const wallClockPerEmail = runtimeSec !== null ? runtimeSec / totalSamples : 0;
+    const invalidRate =
+      typeof met.invalid_rate === 'number' && Number.isFinite(met.invalid_rate)
+        ? met.invalid_rate
+        : null;
+    const invalidCount =
+      typeof met.invalid_count === 'number' && Number.isFinite(met.invalid_count)
+        ? met.invalid_count
+        : null;
+
+    rows.push({
+      id: `pilot_${methodCode.toLowerCase()}_clean`,
+      method: METHOD_LABELS[methodCode] || methodCode,
+      methodCode,
+      model: modelName,
+      condition: 'Clean',
+      sampleSize: PILOT_COHORT_LABEL,
+      sampleCount: totalSamples,
+      isPilot: true,
+      accuracy: met.accuracy,
+      recall: met.recall,
+      fpr: met.fpr,
+      precision: met.precision,
+      specificity: met.specificity ?? 1 - met.fpr,
+      f1: met.f1,
+      invalidRate,
+      invalidCount,
+      latencySeconds: wallClockPerEmail,
+      latencyDisplay: runtimeSec !== null ? `${wallClockPerEmail.toFixed(2)} s` : 'n/a',
+      latencyMethodLabel: 'batch time per email (concurrency 4)',
+      tp: met.true_positives ?? 0,
+      fp: met.false_positives ?? 0,
+      tn: met.true_negatives ?? 0,
+      fn: met.false_negatives ?? 0,
+    });
+  }
+
+  return rows;
+}
+
+export function buildPilotKSweepRows(kSweep?: PilotKSweepSummary | null): PilotKSweepRow[] {
+  if (!kSweep?.results_by_k) return [];
+  const entries = Object.values(kSweep.results_by_k)
+    .filter((item) => item && item.metrics)
+    .sort((a, b) => a.k - b.k);
+
+  return entries.map((item) => {
+    const met = item.metrics;
+    const totalSamples =
+      typeof met.total_samples === 'number' && met.total_samples > 0 ? met.total_samples : 50;
+    const runtimeSec =
+      typeof met.runtime_seconds === 'number' && Number.isFinite(met.runtime_seconds)
+        ? met.runtime_seconds
+        : typeof met.avg_latency === 'number'
+        ? met.avg_latency * totalSamples
+        : 0;
+    const wallClockPerEmail = runtimeSec / totalSamples;
+
+    return {
+      k: item.k,
+      accuracy: met.accuracy,
+      recall: met.recall,
+      fpr: met.fpr,
+      precision: met.precision,
+      f1: met.f1,
+      invalidRate:
+        typeof met.invalid_rate === 'number' && Number.isFinite(met.invalid_rate)
+          ? met.invalid_rate
+          : null,
+      invalidCount: met.invalid_count ?? 0,
+      totalSamples,
+      wallClockPerEmailSeconds: wallClockPerEmail,
+      runtimeSeconds: runtimeSec,
+    };
+  });
+}
 
 export interface GroupedBarPair {
   id: string;
@@ -203,7 +231,7 @@ export function buildGroupedChartData(
 
       let chosenRow = matchingRows[0];
       if (filterModel === 'all') {
-        const fullRow = matchingRows.find((r) => r.sampleSize === 'N=522');
+        const fullRow = matchingRows.find((r) => !r.isPilot);
         if (fullRow) chosenRow = fullRow;
       }
 
@@ -244,4 +272,3 @@ export function buildGroupedChartData(
 
   return results;
 }
-

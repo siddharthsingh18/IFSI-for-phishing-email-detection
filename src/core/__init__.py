@@ -6,6 +6,7 @@ _EXPORTS = {
     "load_benchmark_summary": (".data_loaders", "load_benchmark_summary"),
     "load_report_markdown": (".data_loaders", "load_report_markdown"),
     "load_pilot_summary": (".data_loaders", "load_pilot_summary"),
+    "load_pilot_k_sweep_summary": (".data_loaders", "load_pilot_k_sweep_summary"),
     "load_email_text_lookup": (".data_loaders", "load_email_text_lookup"),
     "get_worst_mistakes": (".data_loaders", "get_worst_mistakes"),
     "load_preset_samples": (".data_loaders", "load_preset_samples"),

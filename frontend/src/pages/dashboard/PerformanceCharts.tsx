@@ -9,19 +9,35 @@ import {
   Legend,
   ResponsiveContainer,
   Cell,
-  LabelList,
 } from 'recharts';
 import { Card } from '../../components/Card';
 import { SkeletonChart } from '../../components/Skeleton';
 import { motion, AnimatePresence, useInView } from 'framer-motion';
-import { AlertTriangle } from 'lucide-react';
+import { Info } from 'lucide-react';
 import { fadeInUp, staggerContainer } from '../../lib/motion';
+import { usePrefersReducedMotion } from '../../hooks/usePrefersReducedMotion';
 import type { ChartThemeColors } from '../../hooks/useTheme';
-import type { GroupedBarPair } from './types';
+import { PILOT_SCOPE_NOTE, type GroupedBarPair } from './types';
+
+interface LatencyChartDatum {
+  name: string;
+  fullName: string;
+  model: string;
+  sampleSize: string;
+  recallPct: number;
+  fprPct: number;
+  accuracyPct: number;
+  latencyMs: number;
+  rawLatencyMs: number;
+  latencyDisplay: string;
+  latencyMethodLabel: string;
+  id?: string;
+  isPilot?: boolean;
+}
 
 interface CustomChartTooltipProps {
   active?: boolean;
-  payload?: any[];
+  payload?: Array<{ name?: string; value?: number; color?: string; payload?: LatencyChartDatum & GroupedBarPair }>;
   label?: string;
   isLatency?: boolean;
 }
@@ -32,41 +48,46 @@ const CustomChartTooltip: React.FC<CustomChartTooltipProps> = ({
   label,
   isLatency = false,
 }) => {
-  if (active && payload && payload.length) {
+  if (active && payload && payload.length && payload[0]?.payload) {
     const dataItem = payload[0].payload;
     const isGrouped = Boolean(dataItem.methodFullName && dataItem.condition);
 
     return (
-      <div className="rounded-xl border border-slate-700/80 bg-slate-900/95 p-3.5 elevation-modal backdrop-blur-md text-xs space-y-2 min-w-[220px]">
+      <div className="rounded-xl border border-slate-700/80 bg-slate-900/95 p-3.5 elevation-modal backdrop-blur-md text-xs space-y-2 min-w-[230px]">
         <div className="border-b border-slate-800 pb-1.5">
           <p className="font-bold text-white text-xs">
-            {isGrouped ? dataItem.methodFullName : (dataItem.fullName || label)}
+            {isGrouped ? dataItem.methodFullName : dataItem.fullName || label}
           </p>
-          <div className="flex items-center justify-between text-[10px] text-teal-400 font-mono mt-0.5">
+          <div className="flex items-center justify-between gap-2 text-[10px] text-teal-400 font-mono mt-0.5">
             <span>{isGrouped ? `Condition: ${dataItem.condition}` : dataItem.model}</span>
             <span>{dataItem.sampleSize}</span>
           </div>
         </div>
 
         <div className="space-y-1">
-          {payload.map((entry: any, index: number) => (
+          {payload.map((entry, index) => (
             <div key={index} className="flex items-center justify-between gap-4">
               <span style={{ color: entry.color }} className="font-medium text-[11px] flex items-center gap-1.5">
                 <span className="h-2 w-2 rounded-full" style={{ backgroundColor: entry.color }} />
-                {entry.name}:
+                {isLatency ? dataItem.latencyMethodLabel || entry.name : entry.name}:
               </span>
               <span className="font-mono text-white font-bold">
-                {entry.value !== undefined ? entry.value.toLocaleString() : ''}
-                {isLatency ? ' ms' : '%'}
+                {isLatency
+                  ? dataItem.latencyDisplay
+                  : entry.value !== undefined
+                  ? `${entry.value.toLocaleString()}%`
+                  : ''}
               </span>
             </div>
           ))}
         </div>
 
-        {isLatency && (dataItem.latencyMs >= 1500 || dataItem.isPilot) && (
-          <div className="pt-1.5 border-t border-amber-500/30 flex items-center gap-1.5 text-[10px] text-amber-400 font-medium">
-            <span className="h-1.5 w-1.5 rounded-full bg-amber-400 animate-pulse" />
-            <span>Pilot Cohort: Local llama3.2:3b Ollama inference spike</span>
+        {isLatency && (
+          <div className="pt-1.5 border-t border-slate-800/80 flex items-center justify-between gap-2 text-[10px] text-slate-300 font-mono">
+            <span>Measurement:</span>
+            <span className={dataItem.isPilot ? 'text-purple-300 font-semibold' : 'text-teal-300'}>
+              {dataItem.latencyMethodLabel}
+            </span>
           </div>
         )}
 
@@ -95,7 +116,7 @@ const CustomChartTooltip: React.FC<CustomChartTooltipProps> = ({
 interface CustomGroupedTickProps {
   x?: number;
   y?: number;
-  payload?: any;
+  payload?: unknown;
   index?: number;
   data: GroupedBarPair[];
   chartColors: ChartThemeColors;
@@ -145,7 +166,6 @@ const CustomGroupedTick: React.FC<CustomGroupedTickProps> = ({
       {/* 3. Method Group Header (Rendered on the center condition of each group) */}
       {item.isGroupCenter && (
         <g>
-          {/* Connecting bracket spanning conditions */}
           {item.groupLength >= 3 && (
             <path
               d={`M ${x - 28} ${y + 22} L ${x - 28} ${y + 25} L ${x + 28} ${y + 25} L ${x + 28} ${y + 22}`}
@@ -156,7 +176,6 @@ const CustomGroupedTick: React.FC<CustomGroupedTickProps> = ({
             />
           )}
 
-          {/* Method title */}
           <text
             x={x}
             y={y + 38}
@@ -170,7 +189,6 @@ const CustomGroupedTick: React.FC<CustomGroupedTickProps> = ({
             {item.methodLabel}
           </text>
 
-          {/* Model / Cohort subtitle */}
           <text
             x={x}
             y={y + 51}
@@ -180,7 +198,7 @@ const CustomGroupedTick: React.FC<CustomGroupedTickProps> = ({
             fontFamily="ui-monospace, monospace"
             fillOpacity={0.85}
           >
-            {item.model.split(':')[0]} • {item.sampleSize}
+            {item.model.split(':')[0]} &bull; {item.isGroupCenter && item.sampleSize.includes('pilot') ? 'N=50 pilot' : item.sampleSize}
           </text>
         </g>
       )}
@@ -190,18 +208,7 @@ const CustomGroupedTick: React.FC<CustomGroupedTickProps> = ({
 
 export interface PerformanceChartsProps {
   isLoading: boolean;
-  chartData: Array<{
-    name: string;
-    fullName: string;
-    model: string;
-    sampleSize: string;
-    recallPct: number;
-    fprPct: number;
-    accuracyPct: number;
-    latencyMs: number;
-    id?: string;
-    isPilot?: boolean;
-  }>;
+  chartData: LatencyChartDatum[];
   groupedChartData: GroupedBarPair[];
   chartColors: ChartThemeColors;
   filterModel: string;
@@ -214,151 +221,39 @@ export const PerformanceCharts: React.FC<PerformanceChartsProps> = ({
   chartColors,
   filterModel,
 }) => {
+  const shouldReduceMotion = usePrefersReducedMotion();
   const chartRef = useRef<HTMLDivElement>(null);
   const isChartInView = useInView(chartRef, { once: true, amount: 0.2 });
 
-  // Dynamically find tallest bar in latency chart for visible on-chart annotation
-  const tallestLatencyIndex = useMemo(() => {
-    if (!chartData || chartData.length === 0) return -1;
+  // Dynamically identify slowest configuration from the real chartData
+  const { slowestIndex, slowestItem, slowestFullItem } = useMemo(() => {
+    if (!chartData || chartData.length === 0) {
+      return { slowestIndex: -1, slowestItem: null, slowestFullItem: null };
+    }
     let maxIdx = 0;
-    let maxVal = chartData[0].latencyMs;
-    for (let i = 1; i < chartData.length; i++) {
-      if (chartData[i].latencyMs > maxVal) {
-        maxVal = chartData[i].latencyMs;
+    let maxVal = chartData[0].rawLatencyMs;
+    let fullSlowest: LatencyChartDatum | null = chartData[0].isPilot ? null : chartData[0];
+
+    for (let i = 0; i < chartData.length; i++) {
+      const item = chartData[i];
+      if (item.rawLatencyMs > maxVal) {
+        maxVal = item.rawLatencyMs;
         maxIdx = i;
       }
+      if (!item.isPilot && (!fullSlowest || item.rawLatencyMs > fullSlowest.rawLatencyMs)) {
+        fullSlowest = item;
+      }
     }
-    // Only flag if it's the significant pilot spike (> 1500ms)
-    return maxVal >= 1500 ? maxIdx : -1;
+    return {
+      slowestIndex: maxIdx,
+      slowestItem: chartData[maxIdx],
+      slowestFullItem: fullSlowest,
+    };
   }, [chartData]);
 
-  const tallestLatencyItem = tallestLatencyIndex >= 0 ? chartData[tallestLatencyIndex] : null;
-
-  // Custom on-chart SVG callout rendered directly above the tallest bar
-  const renderLatencyCallout = (props: any) => {
-    const { x, y, width, index, value } = props;
-    if (index !== tallestLatencyIndex || !tallestLatencyItem) return null;
-    if (typeof x !== 'number' || typeof y !== 'number') return null;
-
-    const cx = x + (width || 0) / 2;
-    const barTop = y;
-
-    // Callout box dimensions
-    const boxW = 208;
-    const boxH = 48;
-
-    // Center horizontally on bar, clamp within SVG boundary
-    const minX = 8;
-    const maxX = 540 - boxW;
-    const boxX = Math.max(minX, Math.min(cx - boxW / 2, maxX));
-    const boxY = Math.max(4, barTop - boxH - 12);
-
-    return (
-      <g className="select-none pointer-events-none" key="pilot-latency-callout">
-        <defs>
-          <filter id="spikeGlow" x="-20%" y="-20%" width="140%" height="140%">
-            <feDropShadow dx="0" dy="1" stdDeviation="3" floodColor="#f59e0b" floodOpacity="0.55" />
-          </filter>
-        </defs>
-
-        {/* Dotted connector line from callout to bar top */}
-        <line
-          x1={cx}
-          y1={boxY + boxH}
-          x2={cx}
-          y2={barTop - 4}
-          stroke="#f59e0b"
-          strokeWidth={1.5}
-          strokeDasharray="2 2"
-        />
-
-        {/* Arrow pointer head directly touching top of bar */}
-        <polygon
-          points={`${cx - 4},${barTop - 5} ${cx + 4},${barTop - 5} ${cx},${barTop - 1}`}
-          fill="#f59e0b"
-        />
-
-        {/* Pulsing beacon circle on the bar cap */}
-        <circle
-          cx={cx}
-          cy={barTop}
-          r={3.5}
-          fill="#fbbf24"
-          stroke="#78350f"
-          strokeWidth={1.5}
-        />
-
-        {/* Callout box background */}
-        <rect
-          x={boxX}
-          y={boxY}
-          width={boxW}
-          height={boxH}
-          rx={8}
-          fill="#090d16"
-          stroke="#f59e0b"
-          strokeWidth={1.5}
-          filter="url(#spikeGlow)"
-        />
-        <rect
-          x={boxX}
-          y={boxY}
-          width={boxW}
-          height={boxH}
-          rx={8}
-          fill="rgba(245, 158, 11, 0.08)"
-        />
-
-        {/* Warning dot icon */}
-        <circle cx={boxX + 13} cy={boxY + 15} r={4.5} fill="#f59e0b" />
-        <text
-          x={boxX + 13}
-          y={boxY + 18}
-          textAnchor="middle"
-          fill="#000"
-          fontSize={8}
-          fontWeight="900"
-        >
-          !
-        </text>
-
-        {/* Line 1: Header title with exact latency */}
-        <text
-          x={boxX + 22}
-          y={boxY + 17}
-          fill="#fbbf24"
-          fontSize={10.5}
-          fontWeight="700"
-          fontFamily="ui-sans-serif, system-ui, sans-serif"
-        >
-          Pilot Spike: ~2,800ms ({Number(value || tallestLatencyItem.latencyMs).toLocaleString()} ms)
-        </text>
-
-        {/* Line 2: Model and cohort explanation */}
-        <text
-          x={boxX + 11}
-          y={boxY + 31}
-          fill="#cbd5e1"
-          fontSize={9}
-          fontWeight="500"
-          fontFamily="ui-sans-serif, system-ui, sans-serif"
-        >
-          llama3.2:3b local 3B model (Ollama)
-        </text>
-
-        {/* Line 3: Why it spikes */}
-        <text
-          x={boxX + 11}
-          y={boxY + 41}
-          fill="#38bdf8"
-          fontSize={8.5}
-          fontWeight="600"
-          fontFamily="ui-sans-serif, system-ui, sans-serif"
-        >
-          2-call decoupled pipeline overhead
-        </text>
-      </g>
-    );
+  const formatLogTick = (val: number): string => {
+    if (val >= 1000) return `${(val / 1000).toFixed(val % 1000 === 0 ? 0 : 1)}s`;
+    return `${val}ms`;
   };
 
   return (
@@ -378,8 +273,8 @@ export const PerformanceCharts: React.FC<PerformanceChartsProps> = ({
               subtitle="Evaluating evasion resistance across configurations"
             />
             <SkeletonChart
-              title="Operational Latency per Method & Condition"
-              subtitle="Mean per-email inference latency in milliseconds"
+              title="Latency & Batch Time Comparison (Log Scale)"
+              subtitle="Comparing N=522 per-request latency and N=50 pilot batch time"
             />
           </motion.div>
         ) : (
@@ -392,8 +287,8 @@ export const PerformanceCharts: React.FC<PerformanceChartsProps> = ({
             className="grid grid-cols-1 lg:grid-cols-2 gap-6 w-full"
           >
             {/* Chart 1: Grouped Recall vs. FPR */}
-            <motion.div variants={fadeInUp} className="h-full">
-              <Card variant="elevated" padding="md" className="h-full flex flex-col justify-between">
+            <motion.div variants={fadeInUp} className="h-full min-w-0 w-full">
+              <Card variant="elevated" padding="md" className="h-full flex flex-col justify-between min-w-0 overflow-hidden">
                 <div>
                   <div className="flex flex-wrap items-center justify-between pb-3 border-b border-slate-800 gap-3">
                     <div>
@@ -401,7 +296,7 @@ export const PerformanceCharts: React.FC<PerformanceChartsProps> = ({
                         Recall (Phishing Catch) vs. FPR (False Alarms)
                         {filterModel === 'llama' ? (
                           <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-purple-500/15 text-purple-300 border border-purple-500/30 font-semibold">
-                            Pilot Cohort N=50
+                            llama3.2:3b, N=50 pilot, clean only
                           </span>
                         ) : filterModel === 'qwen' ? (
                           <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-teal-500/15 text-teal-300 border border-teal-500/30 font-semibold">
@@ -423,7 +318,7 @@ export const PerformanceCharts: React.FC<PerformanceChartsProps> = ({
                     </div>
                   </div>
 
-                  <div ref={chartRef} className="overflow-x-auto pt-4 pb-2">
+                  <div ref={chartRef} className="overflow-x-auto pt-4 pb-2 overscroll-x-contain scrollbar-thin">
                     <div className="w-full min-w-[560px] h-96">
                       {groupedChartData.length === 0 ? (
                         <div className="flex items-center justify-center h-full text-xs text-slate-500">
@@ -443,12 +338,7 @@ export const PerformanceCharts: React.FC<PerformanceChartsProps> = ({
                               stroke={chartColors.axis}
                               interval={0}
                               height={65}
-                              tick={
-                                <CustomGroupedTick
-                                  data={groupedChartData}
-                                  chartColors={chartColors}
-                                />
-                              }
+                              tick={<CustomGroupedTick data={groupedChartData} chartColors={chartColors} />}
                             />
                             <YAxis
                               stroke={chartColors.axis}
@@ -473,8 +363,8 @@ export const PerformanceCharts: React.FC<PerformanceChartsProps> = ({
                               name="Recall (Catch %)"
                               fill="#14b8a6"
                               radius={[3, 3, 0, 0]}
-                              isAnimationActive={isChartInView}
-                              animationDuration={900}
+                              isAnimationActive={!shouldReduceMotion && isChartInView}
+                              animationDuration={shouldReduceMotion ? 0 : 900}
                               animationEasing="ease-out"
                             />
                             <Bar
@@ -482,8 +372,8 @@ export const PerformanceCharts: React.FC<PerformanceChartsProps> = ({
                               name="FPR (False Alarm %)"
                               fill="#f43f5e"
                               radius={[3, 3, 0, 0]}
-                              isAnimationActive={isChartInView}
-                              animationDuration={900}
+                              isAnimationActive={!shouldReduceMotion && isChartInView}
+                              animationDuration={shouldReduceMotion ? 0 : 900}
                               animationEasing="ease-out"
                             />
                           </BarChart>
@@ -491,99 +381,117 @@ export const PerformanceCharts: React.FC<PerformanceChartsProps> = ({
                       )}
                     </div>
                   </div>
+                  <div className="sm:hidden flex items-center justify-end text-[10px] text-teal-400/90 font-mono pt-1">
+                    <span>Swipe horizontally to inspect all methods &rarr;</span>
+                  </div>
                 </div>
               </Card>
             </motion.div>
 
-            {/* Chart 2: Operational Latency */}
-            <motion.div variants={fadeInUp} className="h-full">
-              <Card variant="elevated" padding="md" className="h-full flex flex-col justify-between">
+            {/* Chart 2: Log-Scale Latency Comparison (N=522 per-request vs N=50 batch time) */}
+            <motion.div variants={fadeInUp} className="h-full min-w-0 w-full">
+              <Card variant="elevated" padding="md" className="h-full flex flex-col justify-between min-w-0 overflow-hidden">
                 <div>
-                  <div className="flex items-center justify-between pb-3 border-b border-slate-800">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-800">
                     <div>
                       <h3 className="text-base font-bold text-white tracking-tight flex items-center gap-2">
-                        Operational Latency per Method &amp; Condition
-                        {tallestLatencyItem && (
-                          <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-amber-500/15 text-amber-300 border border-amber-500/30 font-semibold">
-                            Peak ~2.8s
+                        Latency &amp; Batch Time (Log Scale)
+                        {slowestItem && (
+                          <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-purple-500/15 text-purple-300 border border-purple-500/30 font-semibold">
+                            Slowest: {slowestItem.latencyDisplay}
                           </span>
                         )}
                       </h3>
                       <p className="text-xs text-slate-400">
-                        Mean per-email inference latency in milliseconds [Labeled N=522 / N=50].
+                        N=522 shows mean per-request latency (ms); N=50 pilot shows batch time per email (concurrency 4).
                       </p>
                     </div>
                   </div>
 
-                  <div className="overflow-x-auto pt-4 pb-2">
-                    <div className="min-w-[560px] h-84">
-                      <ResponsiveContainer width="100%" height="100%">
-                        <BarChart
-                          data={chartData}
-                          margin={{ top: 54, right: 16, left: -5, bottom: 42 }}
-                        >
-                          <CartesianGrid strokeDasharray="3 3" stroke={chartColors.grid} vertical={false} />
-                          <XAxis
-                            dataKey="name"
-                            stroke={chartColors.axis}
-                            tick={{ fill: chartColors.text, fontSize: 10 }}
-                            angle={-25}
-                            textAnchor="end"
-                            interval={0}
-                          />
-                          <YAxis
-                            stroke={chartColors.axis}
-                            tick={{ fill: chartColors.text, fontSize: 10 }}
-                            unit="ms"
-                            domain={[0, (dataMax: number) => Math.ceil(dataMax * 1.25)]}
-                          />
-                          <Tooltip content={<CustomChartTooltip isLatency />} />
-                          <Legend
-                            verticalAlign="top"
-                            align="right"
-                            wrapperStyle={{ paddingBottom: 10, fontSize: 11, color: chartColors.legendText }}
-                          />
-                          <Bar
-                            dataKey="latencyMs"
-                            name="Mean Latency (ms)"
-                            radius={[4, 4, 0, 0]}
-                            isAnimationActive={true}
-                            animationDuration={800}
-                            animationEasing="ease-out"
+                  <div className="overflow-x-auto pt-4 pb-2 overscroll-x-contain scrollbar-thin">
+                    <div className="w-full min-w-[560px] h-96">
+                      {chartData.length === 0 ? (
+                        <div className="flex items-center justify-center h-full text-xs text-slate-500">
+                          No timing data matches the selected filters.
+                        </div>
+                      ) : (
+                        <ResponsiveContainer width="100%" height="100%">
+                          <BarChart
+                            data={chartData}
+                            margin={{ top: 24, right: 16, left: 4, bottom: 52 }}
                           >
-                            {chartData.map((_entry, index) => {
-                              const isSpike = index === tallestLatencyIndex;
-                              return (
+                            <CartesianGrid strokeDasharray="3 3" stroke={chartColors.grid} vertical={false} />
+                            <XAxis
+                              dataKey="name"
+                              stroke={chartColors.axis}
+                              tick={{ fill: chartColors.text, fontSize: 10 }}
+                              angle={-25}
+                              textAnchor="end"
+                              interval={0}
+                            />
+                            <YAxis
+                              scale="log"
+                              domain={[0.1, 10000]}
+                              ticks={[0.3, 1, 10, 100, 500, 1000, 3000]}
+                              tickFormatter={formatLogTick}
+                              stroke={chartColors.axis}
+                              tick={{ fill: chartColors.text, fontSize: 10 }}
+                            />
+                            <Tooltip content={<CustomChartTooltip isLatency />} />
+                            <Legend
+                              verticalAlign="top"
+                              align="right"
+                              wrapperStyle={{ paddingBottom: 10, fontSize: 11, color: chartColors.legendText }}
+                            />
+                            <Bar
+                              dataKey="latencyMs"
+                              name="Log Latency (N=522 per-request / N=50 batch time)"
+                              radius={[4, 4, 0, 0]}
+                              isAnimationActive={!shouldReduceMotion && isChartInView}
+                              animationDuration={shouldReduceMotion ? 0 : 800}
+                              animationEasing="ease-out"
+                            >
+                              {chartData.map((entry, index) => (
                                 <Cell
                                   key={`cell-lat-${index}`}
-                                  fill={isSpike ? '#f59e0b' : '#0ea5e9'}
-                                  stroke={isSpike ? '#fbbf24' : undefined}
-                                  strokeWidth={isSpike ? 1.5 : 0}
+                                  fill={entry.isPilot ? '#a855f7' : '#0ea5e9'}
+                                  stroke={index === slowestIndex ? '#e9d5ff' : undefined}
+                                  strokeWidth={index === slowestIndex ? 1.5 : 0}
                                 />
-                              );
-                            })}
-                            <LabelList
-                              dataKey="latencyMs"
-                              content={renderLatencyCallout}
-                            />
-                          </Bar>
-                        </BarChart>
-                      </ResponsiveContainer>
+                              ))}
+                            </Bar>
+                          </BarChart>
+                        </ResponsiveContainer>
+                      )}
                     </div>
+                  </div>
+                  <div className="sm:hidden flex items-center justify-end text-[10px] text-teal-400/90 font-mono pt-1">
+                    <span>Swipe horizontally to inspect all methods &rarr;</span>
                   </div>
                 </div>
 
-                {/* Visible Explanatory Banner Directly Accompanying the Latency Chart */}
-                {tallestLatencyItem && tallestLatencyItem.latencyMs >= 1500 && (
-                  <div className="mt-3 p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-start gap-2.5 text-xs text-slate-300">
-                    <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-                    <div className="leading-relaxed">
-                      <span className="font-bold text-amber-300">Pilot Latency Spike (~2,800ms): </span>
-                      The tallest bar ({tallestLatencyItem.fullName} at{' '}
-                      <span className="font-mono font-bold text-amber-200">
-                        {tallestLatencyItem.latencyMs.toLocaleString()} ms
-                      </span>
-                      ) represents the local <span className="font-semibold text-white">llama3.2:3b</span> model run via Ollama on the 50-email pilot cohort. Unlike the lightweight <span className="text-teal-300">qwen2.5:0.5b</span> (~400–870ms) or <span className="text-teal-300">TF-IDF</span> (0.28ms), running unquantized 3B inference with multi-call decoupled prompt decomposition incurs a 4–5× latency multiplier per email.
+                {/* Data-driven Latency Context Note */}
+                {slowestItem && (
+                  <div className="mt-3 p-3 rounded-xl bg-slate-950/70 border border-slate-800 flex items-start gap-2.5 text-xs text-slate-300">
+                    <Info className="w-4 h-4 text-teal-400 shrink-0 mt-0.5" />
+                    <div className="leading-relaxed space-y-1">
+                      <div>
+                        <span className="font-bold text-white">Slowest configuration: </span>
+                        {slowestItem.fullName} at{' '}
+                        <span className="font-mono font-bold text-purple-300">{slowestItem.latencyDisplay}</span> (
+                        {slowestItem.latencyMethodLabel}).
+                        {slowestFullItem && slowestFullItem.id !== slowestItem.id && (
+                          <>
+                            {' '}
+                            On N=522, the slowest configuration is {slowestFullItem.fullName} at{' '}
+                            <span className="font-mono font-bold text-teal-300">
+                              {slowestFullItem.latencyDisplay}
+                            </span>{' '}
+                            ({slowestFullItem.latencyMethodLabel}).
+                          </>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-slate-400">{PILOT_SCOPE_NOTE}</p>
                     </div>
                   </div>
                 )}

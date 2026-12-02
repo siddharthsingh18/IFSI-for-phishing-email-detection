@@ -71,3 +71,18 @@ def test_docs_endpoint() -> None:
     resp = client.get("/docs")
     assert resp.status_code == 200
     assert "swagger" in resp.text.lower() or "html" in resp.text.lower()
+
+
+def test_results_pilot_and_summary_endpoints() -> None:
+    pilot_resp = client.get("/results/pilot")
+    assert pilot_resp.status_code == 200
+    pilot_data = pilot_resp.json()
+    assert pilot_data["pilot_comparison"]["model"] == "llama3.2:3b"
+    assert set(pilot_data["pilot_comparison"]["methods"].keys()) == {"M2", "M3", "M4"}
+    assert "results_by_k" in pilot_data["pilot_k_sweep"]
+
+    summary_resp = client.get("/results/summary")
+    assert summary_resp.status_code == 200
+    summary_data = summary_resp.json()
+    assert "pilot_comparison" in summary_data
+    assert "pilot_k_sweep" in summary_data

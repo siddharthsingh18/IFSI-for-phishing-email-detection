@@ -253,6 +253,41 @@ export interface McNemarResponse {
   table?: McNemarTableRow[];
 }
 
+export interface PilotMethodMetrics extends ConfusionMetrics {
+  runtime_seconds?: number;
+  avg_latency?: number;
+  k?: number;
+}
+
+export interface PilotSummary {
+  model: string;
+  methods: Record<
+    string,
+    {
+      metrics: PilotMethodMetrics;
+      predictions_file?: string;
+    }
+  >;
+}
+
+export interface PilotKSweepSummary {
+  k_values: number[];
+  model: string;
+  results_by_k: Record<
+    string,
+    {
+      k: number;
+      metrics: PilotMethodMetrics;
+      predictions_file?: string;
+    }
+  >;
+}
+
+export interface PilotResultsResponse {
+  pilot_comparison?: PilotSummary | null;
+  pilot_k_sweep?: PilotKSweepSummary | null;
+}
+
 export interface BenchmarkSummary {
   cells: Record<string, {
     condition: string;
@@ -272,7 +307,8 @@ export interface BenchmarkSummary {
     unmarked_injections: number;
     total_injections: number;
   };
-  pilot_comparison?: Record<string, unknown>;
+  pilot_comparison?: PilotSummary | null;
+  pilot_k_sweep?: PilotKSweepSummary | null;
   manifest?: Record<string, unknown>;
   [key: string]: unknown;
 }
@@ -432,6 +468,13 @@ export const apiClient = {
    */
   async getBenchmarkSummary(): Promise<BenchmarkSummary> {
     return request<BenchmarkSummary>('/results/summary');
+  },
+
+  /**
+   * GET /results/pilot - Pilot cohort (N=50) & M3 k-sweep summaries
+   */
+  async getPilotResults(): Promise<PilotResultsResponse> {
+    return request<PilotResultsResponse>('/results/pilot');
   },
 
   /**

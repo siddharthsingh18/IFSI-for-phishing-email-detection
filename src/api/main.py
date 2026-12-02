@@ -33,6 +33,8 @@ from core import (
     get_worst_mistakes,
     load_attack_family_examples,
     load_benchmark_summary,
+    load_pilot_k_sweep_summary,
+    load_pilot_summary,
     load_preset_samples,
     load_report_markdown,
     load_unmarked_injection_templates,
@@ -492,6 +494,15 @@ def get_benchmark_summary() -> dict[str, Any]:
     if not summary:
         raise HTTPException(status_code=404, detail="Benchmark summary results not found.")
     return summary
+
+
+@app.get("/results/pilot", tags=["Results"])
+def get_pilot_results() -> dict[str, Any]:
+    """Retrieve pilot cohort (llama3.2:3b, N=50, clean) and M3 k-sweep summaries."""
+    return {
+        "pilot_comparison": load_pilot_summary(),
+        "pilot_k_sweep": load_pilot_k_sweep_summary(),
+    }
 
 
 @app.get("/models", tags=["Configuration"])

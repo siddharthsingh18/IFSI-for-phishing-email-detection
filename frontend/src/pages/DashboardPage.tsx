@@ -1,13 +1,17 @@
 import React, { useEffect, useState, useMemo, useRef } from 'react';
-import { BarChart3 } from 'lucide-react';
+import { BarChart3, Layers } from 'lucide-react';
 import {
   apiClient,
   type BenchmarkSummary,
   type McNemarResponse,
   type MistakeRecord,
   type McNemarTestResult,
+  type PilotKSweepSummary,
+  type PilotSummary,
 } from '../api/client';
 import { OfflineFallbackBanner } from '../components/OfflineFallbackBanner';
+import { Card } from '../components/Card';
+import { Badge } from '../components/Badge';
 import { motion, useInView } from 'framer-motion';
 import { fadeInUp } from '../lib/motion';
 import { useCountUp } from '../hooks/useCountUp';
@@ -15,11 +19,14 @@ import { useTheme } from '../hooks/useTheme';
 
 import {
   METHOD_LABELS,
-  PILOT_ROWS,
+  N522_SCOPE_NOTE,
+  PILOT_SCOPE_NOTE,
+  buildPilotKSweepRows,
+  buildPilotRows,
+  buildGroupedChartData,
   type MetricTableRow,
   type SortField,
   type GroupedBarPair,
-  buildGroupedChartData,
 } from './dashboard/types';
 import { DashboardKpiTiles } from './dashboard/DashboardKpiTiles';
 import { DashboardFilters } from './dashboard/DashboardFilters';
@@ -36,6 +43,8 @@ export const DashboardPage: React.FC = () => {
 
   // Data States
   const [summary, setSummary] = useState<BenchmarkSummary | null>(null);
+  const [pilotSummary, setPilotSummary] = useState<PilotSummary | null>(null);
+  const [pilotKSweep, setPilotKSweep] = useState<PilotKSweepSummary | null>(null);
   const [mcnemar, setMcnemar] = useState<McNemarResponse | null>(null);
   const [mistakes, setMistakes] = useState<MistakeRecord[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -58,14 +67,22 @@ export const DashboardPage: React.FC = () => {
   // Fetch benchmark data on mount
   useEffect(() => {
     let mounted = true;
+    const pilotPromise =
+      typeof apiClient.getPilotResults === 'function'
+        ? apiClient.getPilotResults().catch(() => null)
+        : Promise.resolve(null);
+
     Promise.all([
       apiClient.getBenchmarkSummary(),
       apiClient.getMcNemarResults(),
       apiClient.getWorstMistakes({ limit: 10 }),
+      pilotPromise,
     ])
-      .then(([summaryData, mcnemarData, mistakesData]) => {
+      .then(([summaryData, mcnemarData, mistakesData, pilotData]) => {
         if (!mounted) return;
         setSummary(summaryData);
+        setPilotSummary(pilotData?.pilot_comparison ?? summaryData?.pilot_comparison ?? null);
+        setPilotKSweep(pilotData?.pilot_k_sweep ?? summaryData?.pilot_k_sweep ?? null);
         setMcnemar(mcnemarData);
         setMistakes(mistakesData);
         setIsLoading(false);
@@ -82,7 +99,7 @@ export const DashboardPage: React.FC = () => {
     };
   }, []);
 
-  // Format precomputed metrics into unified rows
+  // Format precomputed metrics into unified rows (12 full N=522 + dynamic pilot N=50 rows)
   const allRows: MetricTableRow[] = useMemo(() => {
     if (!summary?.cells) return [];
     const rows: MetricTableRow[] = [];
@@ -94,7 +111,15 @@ export const DashboardPage: React.FC = () => {
       const met = cell.metrics;
       const modelName = m === 'M1' ? 'TF-IDF + LogReg' : 'qwen2.5:0.5b';
       const latSec = met.mean_latency_seconds || 0;
-      const latStr = latSec < 0.001 ? `${(latSec * 1000).toFixed(2)} ms` : `${latSec.toFixed(3)} s`;
+      const latStr = latSec < 0.001 ? `${(latSec * 1000).toFixed(2)} ms` : `${(latSec * 1000).toFixed(1)} ms`;
+      const invalidRate =
+        typeof met.invalid_rate === 'number' && Number.isFinite(met.invalid_rate)
+          ? met.invalid_rate
+          : null;
+      const invalidCount =
+        typeof met.invalid_count === 'number' && Number.isFinite(met.invalid_count)
+          ? met.invalid_count
+          : null;
 
       rows.push({
         id: cellKey,
@@ -103,16 +128,19 @@ export const DashboardPage: React.FC = () => {
         model: modelName,
         condition: c.charAt(0).toUpperCase() + c.slice(1),
         sampleSize: 'N=522',
-        sampleCount: 522,
+        sampleCount: met.total_samples ?? 522,
+        isPilot: false,
         accuracy: met.accuracy,
         recall: met.recall,
         fpr: met.fpr,
         precision: met.precision,
-        specificity: met.specificity ?? (1 - met.fpr),
+        specificity: met.specificity ?? 1 - met.fpr,
         f1: met.f1,
-        invalidRate: Number((met as any).invalid_schema_rate || 0),
+        invalidRate,
+        invalidCount,
         latencySeconds: latSec,
         latencyDisplay: latStr,
+        latencyMethodLabel: 'mean per-request latency',
         tp: met.true_positives ?? 0,
         fp: met.false_positives ?? 0,
         tn: met.true_negatives ?? 0,
@@ -120,24 +148,26 @@ export const DashboardPage: React.FC = () => {
       });
     });
 
-    return [...rows, ...PILOT_ROWS];
-  }, [summary]);
+    // 2. Pilot rows loaded dynamically from pilot_50_llama3_2_3b_summary.json
+    const pilotRows = buildPilotRows(pilotSummary);
+    return [...rows, ...pilotRows];
+  }, [summary, pilotSummary]);
+
+  const pilotKSweepRows = useMemo(() => buildPilotKSweepRows(pilotKSweep), [pilotKSweep]);
+  const hasPilotRows = useMemo(() => allRows.some((r) => r.isPilot), [allRows]);
 
   // Reactive Filtering
   const filteredRows = useMemo(() => {
     return allRows.filter((r) => {
-      // 1. Method Filter
       if (filterMethod !== 'all' && r.methodCode !== filterMethod) {
         return false;
       }
 
-      // 2. Condition Filter
       if (filterCondition !== 'all') {
         const condLower = r.condition.toLowerCase();
         if (condLower !== filterCondition.toLowerCase()) return false;
       }
 
-      // 3. Model Filter
       if (filterModel !== 'all') {
         if (filterModel === 'qwen' && !r.model.includes('qwen')) return false;
         if (filterModel === 'llama' && !r.model.includes('llama')) return false;
@@ -148,10 +178,8 @@ export const DashboardPage: React.FC = () => {
     });
   }, [allRows, filterMethod, filterCondition, filterModel]);
 
-  // Filter combination key for AnimatePresence cross-fading
   const filterKey = `${filterMethod}_${filterCondition}_${filterModel}`;
 
-  // Sorting Handler
   const handleSort = (field: SortField) => {
     if (sortField === field) {
       setSortDirection((prev) => (prev === 'asc' ? 'desc' : 'asc'));
@@ -161,7 +189,6 @@ export const DashboardPage: React.FC = () => {
     }
   };
 
-  // Sorted Rows
   const sortedRows = useMemo(() => {
     return [...filteredRows].sort((a, b) => {
       let aVal = a[sortField];
@@ -178,7 +205,6 @@ export const DashboardPage: React.FC = () => {
     });
   }, [filteredRows, sortField, sortDirection]);
 
-  // Reset Filters
   const handleResetFilters = () => {
     setFilterMethod('all');
     setFilterCondition('all');
@@ -188,50 +214,62 @@ export const DashboardPage: React.FC = () => {
   // Recharts Data Transformation (Operational Latency)
   const chartData = useMemo(() => {
     return sortedRows.map((r) => {
-      const isPilot = r.sampleSize.includes('Pilot');
+      const rawLatencyMs = Number((r.latencySeconds * 1000).toFixed(2));
       return {
         id: r.id,
-        name: isPilot ? `${r.methodCode} (${r.condition}) [Pilot]` : `${r.methodCode} (${r.condition})`,
-        fullName: `${r.method} - ${r.condition}`,
+        name: r.isPilot ? `${r.methodCode} (${r.condition}) [Pilot]` : `${r.methodCode} (${r.condition})`,
+        fullName: r.isPilot
+          ? `${r.method} - ${r.condition} (${r.sampleSize})`
+          : `${r.method} - ${r.condition}`,
         model: r.model,
         sampleSize: r.sampleSize,
         recallPct: Number((r.recall * 100).toFixed(1)),
         fprPct: Number((r.fpr * 100).toFixed(1)),
         accuracyPct: Number((r.accuracy * 100).toFixed(1)),
-        latencyMs: Number((r.latencySeconds * 1000).toFixed(1)),
-        isPilot,
+        // Positive value required for log-scale Y axis
+        latencyMs: Math.max(rawLatencyMs, 0.1),
+        rawLatencyMs,
+        latencyDisplay: r.latencyDisplay,
+        latencyMethodLabel: r.latencyMethodLabel,
+        isPilot: r.isPilot,
       };
     });
   }, [sortedRows]);
 
-  // Grouped Bar Chart Data (Recall vs FPR grouped by method M1-M4 with 3 bar-pairs Clean/Marked/Unmarked)
   const groupedChartData: GroupedBarPair[] = useMemo(() => {
     return buildGroupedChartData(allRows, filterMethod, filterCondition, filterModel);
   }, [allRows, filterMethod, filterCondition, filterModel]);
 
-  // Top KPI calculations
+  // Top KPI calculations (computed from loaded data; fallback to empty labels if missing)
   const topStats = useMemo(() => {
-    if (allRows.length === 0) {
+    const fullRows = allRows.filter((r) => !r.isPilot);
+    const sourceRows = fullRows.length > 0 ? fullRows : allRows;
+
+    if (sourceRows.length === 0) {
       return {
-        bestF1Num: 0.968,
-        lowestFprNum: 0.25,
-        fastestLatNum: 0.28,
-        totalEmailsNum: 522,
-        bestF1: { value: '0.968', sub: 'M1 Clean', sample: 'N=522' },
-        lowestFpr: { value: '0.25%', sub: 'M1 Baseline', sample: 'N=522' },
-        fastestLatency: { value: '0.28 ms', sub: 'M1 TF-IDF', sample: 'N=522' },
-        totalEmails: { value: '522', sub: 'Full Test Split', sample: 'N=522' },
+        bestF1Num: 0,
+        lowestFprNum: 0,
+        fastestLatNum: 0,
+        totalEmailsNum: summary?.dataset?.test_size ?? 0,
+        bestF1: { value: 'n/a', sub: 'No benchmark data', sample: 'n/a' },
+        lowestFpr: { value: 'n/a', sub: 'No benchmark data', sample: 'n/a' },
+        fastestLatency: { value: 'n/a', sub: 'No benchmark data', sample: 'n/a' },
+        totalEmails: {
+          value: String(summary?.dataset?.test_size ?? 'n/a'),
+          sub: 'Benchmark Holdout Test Corpus',
+          sample: 'N=522',
+        },
       };
     }
 
-    const bestF1Row = [...allRows].sort((a, b) => b.f1 - a.f1)[0];
-    const lowestFprRow = [...allRows].sort((a, b) => a.fpr - b.fpr)[0];
-    const fastestRow = [...allRows].sort((a, b) => a.latencySeconds - b.latencySeconds)[0];
+    const bestF1Row = [...sourceRows].sort((a, b) => b.f1 - a.f1)[0];
+    const lowestFprRow = [...sourceRows].sort((a, b) => a.fpr - b.fpr)[0];
+    const fastestRow = [...sourceRows].sort((a, b) => a.latencySeconds - b.latencySeconds)[0];
 
-    const bestF1Num = bestF1Row ? bestF1Row.f1 : 0.968;
-    const lowestFprNum = lowestFprRow ? Number((lowestFprRow.fpr * 100).toFixed(2)) : 0.25;
-    const fastestLatNum = fastestRow ? Number((fastestRow.latencySeconds * 1000).toFixed(2)) : 0.28;
-    const totalEmailsNum = 522;
+    const bestF1Num = bestF1Row.f1;
+    const lowestFprNum = Number((lowestFprRow.fpr * 100).toFixed(2));
+    const fastestLatNum = Number((fastestRow.latencySeconds * 1000).toFixed(2));
+    const totalEmailsNum = summary?.dataset?.test_size ?? 522;
 
     return {
       bestF1Num,
@@ -254,19 +292,17 @@ export const DashboardPage: React.FC = () => {
         sample: fastestRow.sampleSize,
       },
       totalEmails: {
-        value: '522',
+        value: String(totalEmailsNum),
         sub: 'Benchmark Holdout Test Corpus',
-        sample: 'N=522 (+50 Pilot)',
+        sample: hasPilotRows ? `N=${totalEmailsNum} (+50 clean pilot)` : `N=${totalEmailsNum}`,
       },
     };
-  }, [allRows]);
+  }, [allRows, summary, hasPilotRows]);
 
-  // Reference and scroll-in-view detection for KPI stat tiles
   const kpiRef = useRef<HTMLDivElement>(null);
   const isKpiInView = useInView(kpiRef, { once: true, amount: 0.1 });
   const startCountUp = !isLoading && isKpiInView;
 
-  // Count-up hooks for KPI stat tiles on scroll into view
   const animatedBestF1 = useCountUp(topStats.bestF1Num, {
     start: startCountUp,
     duration: 800,
@@ -288,7 +324,6 @@ export const DashboardPage: React.FC = () => {
     decimals: 0,
   });
 
-  // Sorted McNemar tests
   const sortedMcNemar = useMemo(() => {
     if (!mcnemar?.tests) return [];
     return (Object.entries(mcnemar.tests) as Array<[string, McNemarTestResult]>).sort(
@@ -305,11 +340,7 @@ export const DashboardPage: React.FC = () => {
       className="space-y-16 pb-16 max-w-7xl mx-auto"
     >
       {/* Unmissable Fallback Warning Banner */}
-      {isUsingFallback && (
-        <OfflineFallbackBanner
-          onRetry={() => window.location.reload()}
-        />
-      )}
+      {isUsingFallback && <OfflineFallbackBanner onRetry={() => window.location.reload()} />}
 
       {/* Page Header */}
       <div>
@@ -321,16 +352,18 @@ export const DashboardPage: React.FC = () => {
           Benchmark Performance Dashboard
         </h1>
         <p className="text-slate-400 text-sm mt-1 max-w-3xl leading-relaxed">
-          Comprehensive empirical results evaluating M1–M4 across Clean, Marked, and Unmarked prompt injections. Features interactive filtering, comparative performance charts, high-confidence mistake logs, and McNemar hypothesis tests.
+          Empirical results evaluating M1–M4 across Clean, Marked, and Unmarked prompt injections on the N=522 held-out
+          split, alongside the N=50 clean-only llama3.2:3b pilot cohort.
         </p>
       </div>
 
-      {/* SECTION 1: TOP 4 STAT TILES (Staggered count-up on scroll into view) */}
+      {/* SECTION 1: TOP 4 STAT TILES (N=522) */}
       <motion.section
         variants={fadeInUp}
         initial="hidden"
         whileInView="visible"
         viewport={{ once: true, amount: 0.15 }}
+        className="space-y-2"
       >
         <DashboardKpiTiles
           ref={kpiRef}
@@ -341,6 +374,7 @@ export const DashboardPage: React.FC = () => {
           animatedTotalEmails={animatedTotalEmails}
           topStats={topStats}
         />
+        <p className="text-[11px] text-slate-400 px-1">{N522_SCOPE_NOTE}</p>
       </motion.section>
 
       {/* SECTION 2: FILTERS ROW */}
@@ -361,13 +395,13 @@ export const DashboardPage: React.FC = () => {
         />
       </motion.section>
 
-      {/* SECTION 3: PERFORMANCE CHARTS (With Visible On-Chart Latency Pilot Spike Callout) */}
+      {/* SECTION 3: PERFORMANCE CHARTS */}
       <motion.section
         variants={fadeInUp}
         initial="hidden"
         whileInView="visible"
-        viewport={{ once: true, amount: 0.08, margin: "-20px" }}
-        className="min-w-0 w-full"
+        viewport={{ once: true, amount: 0.08, margin: '-20px' }}
+        className="min-w-0 w-full space-y-2"
       >
         <div key={`charts-${filterKey}`} className="transition-opacity duration-200 min-w-0 w-full">
           <PerformanceCharts
@@ -378,6 +412,7 @@ export const DashboardPage: React.FC = () => {
             filterModel={filterModel}
           />
         </div>
+        <p className="text-[11px] text-slate-400 px-1">{N522_SCOPE_NOTE}</p>
       </motion.section>
 
       {/* SECTION 4: CONFUSION MATRIX HEATMAP */}
@@ -385,8 +420,8 @@ export const DashboardPage: React.FC = () => {
         variants={fadeInUp}
         initial="hidden"
         whileInView="visible"
-        viewport={{ once: true, amount: 0.08, margin: "-20px" }}
-        className="min-w-0 w-full"
+        viewport={{ once: true, amount: 0.08, margin: '-20px' }}
+        className="min-w-0 w-full space-y-2"
       >
         <div key={`heatmap-${filterKey}`} className="transition-opacity duration-200 min-w-0 w-full">
           <ConfusionMatrixHeatmap
@@ -399,6 +434,7 @@ export const DashboardPage: React.FC = () => {
             filterModel={filterModel}
           />
         </div>
+        <p className="text-[11px] text-slate-400 px-1">{N522_SCOPE_NOTE}</p>
       </motion.section>
 
       {/* SECTION 5: COLLAPSIBLE WORST MISTAKES */}
@@ -406,7 +442,7 @@ export const DashboardPage: React.FC = () => {
         variants={fadeInUp}
         initial="hidden"
         whileInView="visible"
-        viewport={{ once: true, amount: 0.08, margin: "-20px" }}
+        viewport={{ once: true, amount: 0.08, margin: '-20px' }}
       >
         <WorstMistakesCard
           isLoading={isLoading}
@@ -423,7 +459,8 @@ export const DashboardPage: React.FC = () => {
         variants={fadeInUp}
         initial="hidden"
         whileInView="visible"
-        viewport={{ once: true, amount: 0.08, margin: "-20px" }}
+        viewport={{ once: true, amount: 0.08, margin: '-20px' }}
+        className="space-y-2"
       >
         <HypothesisTestsCard
           isLoading={isLoading}
@@ -431,15 +468,96 @@ export const DashboardPage: React.FC = () => {
           setShowMcNemar={setShowMcNemar}
           sortedMcNemar={sortedMcNemar}
         />
+        <p className="text-[11px] text-slate-400 px-1">{N522_SCOPE_NOTE}</p>
       </motion.section>
 
-      {/* SECTION 7: METRICS TABLE */}
+      {/* SECTION 7: PILOT M3 K-SWEEP PANEL (N=50, Clean Only) */}
+      {pilotKSweepRows.length > 0 && (
+        <motion.section
+          variants={fadeInUp}
+          initial="hidden"
+          whileInView="visible"
+          viewport={{ once: true, amount: 0.08, margin: '-20px' }}
+          className="space-y-2"
+        >
+          <Card variant="elevated" padding="md" className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-3">
+              <div>
+                <h2 className="text-base font-bold text-white tracking-tight flex items-center gap-2">
+                  <Layers className="h-4 w-4 text-purple-400" />
+                  <span>Pilot M3 Retrieval Depth Sweep (k = 1 / 3 / 5)</span>
+                </h2>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  {pilotKSweep?.model || 'llama3.2:3b'}, N=50 pilot, clean only &mdash; batch time per email
+                  (concurrency 4).
+                </p>
+              </div>
+              <Badge variant="neutral" size="sm">
+                Clean Condition &bull; N=50
+              </Badge>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs text-slate-300" aria-label="Pilot M3 k-sweep results">
+                <thead className="border-b border-slate-800 text-[11px] uppercase tracking-wider text-slate-400">
+                  <tr>
+                    <th scope="col" className="py-2 px-3 font-semibold">
+                      Top-k
+                    </th>
+                    <th scope="col" className="py-2 px-3 text-right font-semibold">
+                      Accuracy
+                    </th>
+                    <th scope="col" className="py-2 px-3 text-right font-semibold">
+                      Recall
+                    </th>
+                    <th scope="col" className="py-2 px-3 text-right font-semibold">
+                      FPR
+                    </th>
+                    <th scope="col" className="py-2 px-3 text-right font-semibold">
+                      F1 Score
+                    </th>
+                    <th scope="col" className="py-2 px-3 text-right font-semibold">
+                      Invalid Rate
+                    </th>
+                    <th scope="col" className="py-2 px-3 text-right font-semibold">
+                      Batch Time / Email
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-800/70 font-mono">
+                  {pilotKSweepRows.map((row) => (
+                    <tr key={row.k} className="hover:bg-slate-800/30 transition-colors">
+                      <td className="py-2.5 px-3 font-bold text-white">k={row.k}</td>
+                      <td className="py-2.5 px-3 text-right">{(row.accuracy * 100).toFixed(1)}%</td>
+                      <td className="py-2.5 px-3 text-right text-emerald-400 font-semibold">
+                        {(row.recall * 100).toFixed(1)}%
+                      </td>
+                      <td className="py-2.5 px-3 text-right text-amber-300">{(row.fpr * 100).toFixed(1)}%</td>
+                      <td className="py-2.5 px-3 text-right text-teal-300 font-bold">{row.f1.toFixed(4)}</td>
+                      <td className="py-2.5 px-3 text-right">
+                        {row.invalidRate !== null ? `${(row.invalidRate * 100).toFixed(1)}%` : 'n/a'}
+                      </td>
+                      <td className="py-2.5 px-3 text-right text-slate-300">
+                        {row.wallClockPerEmailSeconds.toFixed(2)} s
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <p className="text-[11px] text-slate-400 pt-2 border-t border-slate-800/70">{PILOT_SCOPE_NOTE}</p>
+          </Card>
+        </motion.section>
+      )}
+
+      {/* SECTION 8: METRICS TABLE */}
       <motion.section
         variants={fadeInUp}
         initial="hidden"
         whileInView="visible"
-        viewport={{ once: true, amount: 0.08, margin: "-20px" }}
-        className="min-w-0 w-full"
+        viewport={{ once: true, amount: 0.08, margin: '-20px' }}
+        className="min-w-0 w-full space-y-2"
       >
         <div key={`table-${filterKey}`} className="transition-opacity duration-200 min-w-0 w-full">
           <MetricsTable
@@ -448,6 +566,8 @@ export const DashboardPage: React.FC = () => {
             sortField={sortField}
             sortDirection={sortDirection}
             onSort={handleSort}
+            hasPilotRows={hasPilotRows}
+            filterModel={filterModel}
           />
         </div>
       </motion.section>
