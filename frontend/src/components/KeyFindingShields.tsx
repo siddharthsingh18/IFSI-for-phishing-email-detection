@@ -272,7 +272,7 @@ export const KeyFindingShieldComparison: React.FC<KeyFindingShieldComparisonProp
             </span>
           </div>
           <div className="text-[11px] text-slate-300 mt-0.5">
-            Holds at {m4UnmarkedFpr}% False-Alarm Tax
+            Holds at {m4UnmarkedFpr}% False-Alarm Rate
           </div>
         </div>
       </div>

@@ -18,6 +18,7 @@ export const HeroFloatingRecallCard: React.FC<HeroFloatingRecallCardProps> = ({
   const m4UnmarkedCell = summary?.cells?.['M4_unmarked']?.metrics;
 
   const m3RecallPct = m3UnmarkedCell?.recall ? Number((m3UnmarkedCell.recall * 100).toFixed(1)) : 21.1;
+  const m3EvasionPct = m3UnmarkedCell?.recall !== undefined ? Number(((1 - m3UnmarkedCell.recall) * 100).toFixed(1)) : 79.0;
   const m4RecallPct = m4UnmarkedCell?.recall ? Number((m4UnmarkedCell.recall * 100).toFixed(1)) : 96.1;
   const m4FprPct = m4UnmarkedCell?.fpr ? Number((m4UnmarkedCell.fpr * 100).toFixed(1)) : 72.1;
 
@@ -135,11 +136,11 @@ export const HeroFloatingRecallCard: React.FC<HeroFloatingRecallCardProps> = ({
 
       {/* Card Micro Footer */}
       <div className="mt-2 pt-2 border-t border-slate-100 flex items-center justify-between text-[9px] sm:text-[10px] text-slate-600 font-medium">
-        <span className="text-rose-700 font-bold">M3 Evasion: {(100 - m3RecallPct).toFixed(1)}%</span>
+        <span className="text-rose-700 font-bold">M3 Evasion: {m3EvasionPct.toFixed(1)}%</span>
         <span>&bull;</span>
         <span className="text-amber-700 font-bold flex items-center gap-0.5">
           <AlertTriangle className="h-2.5 w-2.5 inline" />
-          M4 FPR Tax: {m4FprPct}%
+          M4 False-Alarm Rate: {m4FprPct}%
         </span>
       </div>
     </div>

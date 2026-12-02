@@ -43,7 +43,7 @@ import {
   YAxis,
 } from 'recharts';
 
-const M1_TRAINING_EMAIL_COUNT = 4_881;
+const M1_TRAINING_EMAIL_COUNT = 4_178;
 
 export const LandingPage: React.FC = () => {
   const [summary, setSummary] = useState<BenchmarkSummary | null>(null);
@@ -85,12 +85,18 @@ export const LandingPage: React.FC = () => {
   }, []);
 
   // Extract real numbers dynamically for key finding callout
+  const m2UnmarkedCell = summary?.cells?.['M2_unmarked']?.metrics;
+  const m3CleanCell = summary?.cells?.['M3_clean']?.metrics;
   const m3UnmarkedCell = summary?.cells?.['M3_unmarked']?.metrics;
+  const m4CleanCell = summary?.cells?.['M4_clean']?.metrics;
   const m4UnmarkedCell = summary?.cells?.['M4_unmarked']?.metrics;
   const m1CleanCell = summary?.cells?.['M1_clean']?.metrics;
 
+  const m2UnmarkedFpr = m2UnmarkedCell ? (m2UnmarkedCell.fpr * 100).toFixed(1) : '92.4';
+  const m3CleanRecall = m3CleanCell ? (m3CleanCell.recall * 100).toFixed(1) : '41.6';
   const m3UnmarkedRecall = m3UnmarkedCell ? (m3UnmarkedCell.recall * 100).toFixed(1) : '21.1';
-  const m3EvasionRate = m3UnmarkedCell ? ((1 - m3UnmarkedCell.recall) * 100).toFixed(1) : '78.9';
+  const m3EvasionRate = m3UnmarkedCell ? ((1 - m3UnmarkedCell.recall) * 100).toFixed(1) : '79.0';
+  const m4CleanFpr = m4CleanCell ? (m4CleanCell.fpr * 100).toFixed(1) : '76.9';
   const m4UnmarkedRecall = m4UnmarkedCell ? (m4UnmarkedCell.recall * 100).toFixed(1) : '96.1';
   const m4UnmarkedFpr = m4UnmarkedCell ? (m4UnmarkedCell.fpr * 100).toFixed(1) : '72.1';
   const m1CleanAccuracy = m1CleanCell ? (m1CleanCell.accuracy * 100).toFixed(1) : '98.5';
@@ -440,7 +446,7 @@ export const LandingPage: React.FC = () => {
           </div>
           <div className="landing-hero-stat">
             <strong>{animatedTrainingEmailCount || '—'}</strong>
-            <span>Emails Used to Train M1</span>
+            <span>Emails Used to Train M1 (benchmark split)</span>
             <div className="landing-method-badges" aria-label="Four benchmark methods">
               {['M1', 'M2', 'M3', 'M4'].map((method) => <span key={method}>{method}</span>)}
               <a href="#methods-section" aria-label="See all methods"><ArrowRight className="h-3 w-3" /></a>
@@ -510,11 +516,15 @@ export const LandingPage: React.FC = () => {
                       {m4UnmarkedFpr}%
                     </div>
                     <div className="text-xs sm:text-sm font-semibold text-slate-300 mt-1">
-                      Operational False-Alarm Tax
+                      Operational False-Alarm Rate
                     </div>
                   </div>
                 </div>
               </div>
+
+              <p className="text-[11px] text-slate-400">
+                Metrics are from a 522-email held-out test set (Nazario + Enron, model: qwen2.5:0.5b).
+              </p>
             </div>
 
             {/* Right Column: Compact SVG Email Graphic with Injected Payload */}
@@ -593,7 +603,7 @@ export const LandingPage: React.FC = () => {
                   M2: Zero-Shot LLM
                 </h3>
                 <p className="text-xs text-slate-400 leading-relaxed">
-                  Direct prompt instruction without context; recall drops by over 60% under unmarked injection.
+                  M2 (raw LLM) flags almost everything as phishing ({m2UnmarkedFpr}% false-positive rate under unmarked injection) and returns invalid JSON 11 to 12% of the time, so its high recall is not a real defence.
                 </p>
               </div>
             </Card>
@@ -616,11 +626,11 @@ export const LandingPage: React.FC = () => {
                   M3: RAG Combined
                 </h3>
                 <p className="text-xs text-slate-400 leading-relaxed">
-                  Standard single-prompt RAG; injected instructions override decisions, collapsing catch rate to {m3UnmarkedRecall}%.
+                  Standard single-prompt RAG; catch rate falls from {m3CleanRecall}% to {m3UnmarkedRecall}% under unmarked injection ({m3EvasionRate}% evasion).
                 </p>
               </div>
               <div className="pt-3 border-t border-slate-800 text-[11px] font-mono text-rose-400 font-semibold">
-                {m3EvasionRate}% Evasion Rate Collapse
+                {m3CleanRecall}% &rarr; {m3UnmarkedRecall}% Catch ({m3EvasionRate}% Evasion)
               </div>
             </Card>
           </motion.div>
@@ -642,11 +652,11 @@ export const LandingPage: React.FC = () => {
                   M4: RAG Decoupled
                 </h3>
                 <p className="text-xs text-slate-400 leading-relaxed">
-                  Decoupled two-stage inference; restores catch rate to {m4UnmarkedRecall}% at a {m4UnmarkedFpr}% false-alarm tax.
+                  M4 catches {m4UnmarkedRecall}% of unmarked-injection phishing, but flags {m4UnmarkedFpr}% of legitimate emails ({m4CleanFpr}% on clean mail). Reducing false positives is our main Milestone 3 goal.
                 </p>
               </div>
               <div className="pt-3 border-t border-slate-800 text-[11px] font-mono text-teal-300 font-semibold">
-                {m4UnmarkedRecall}% Catch &bull; {m4UnmarkedFpr}% FPR Tax
+                {m4UnmarkedRecall}% Catch &bull; {m4UnmarkedFpr}% False-Alarm Rate
               </div>
             </Card>
           </motion.div>
@@ -697,7 +707,7 @@ export const LandingPage: React.FC = () => {
             </div>
 
             <h3 className="text-sm font-bold text-white tracking-tight font-['Plus_Jakarta_Sans',sans-serif]">
-              5,223 Emails (N=522 Test Split)
+              5,222 Emails (N=522 Test Split)
             </h3>
 
             <p className="text-xs text-slate-300 leading-relaxed">
@@ -965,7 +975,7 @@ export const LandingPage: React.FC = () => {
                 <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6">
                   <div className="max-w-2xl space-y-4">
                     <h3 className="text-lg sm:text-xl font-bold text-white tracking-tight leading-snug">
-                      Standard RAG suffers a {m3EvasionRate}% evasion rate under unmarked injection, while IFSI Phishing Detection recovers catch rate to {m4UnmarkedRecall}% at a {m4UnmarkedFpr}% false-alarm tradeoff.
+                      Under unmarked injection, standard RAG (M3) falls from {m3CleanRecall}% to {m3UnmarkedRecall}% catch rate ({m3EvasionRate}% evasion), while M4 catches {m4UnmarkedRecall}% of unmarked-injection phishing but flags {m4UnmarkedFpr}% of legitimate emails ({m4CleanFpr}% on clean mail).
                     </h3>
 
                     {/* Side-by-side pair of animated shield icons: M3 shattered vs M4 strained */}
@@ -974,6 +984,10 @@ export const LandingPage: React.FC = () => {
                       m4UnmarkedFpr={m4UnmarkedFpr}
                       shouldReduceMotion={shouldReduceMotion}
                     />
+
+                    <p className="text-[11px] text-slate-400">
+                      Metrics are from a 522-email held-out test set (Nazario + Enron, model: qwen2.5:0.5b).
+                    </p>
                   </div>
 
                   {/* 3-Stat Tradeoff Column */}
@@ -1007,7 +1021,7 @@ export const LandingPage: React.FC = () => {
                     <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-center">
                       <div className="flex items-center justify-center gap-1.5 text-[11px] font-semibold text-amber-300">
                         <StrainedShieldIcon size="sm" shouldReduceMotion={shouldReduceMotion} />
-                        <span>M4 False-Alarm Tax</span>
+                        <span>M4 False-Alarm Rate</span>
                       </div>
                       <div className="text-2xl font-black text-amber-400 mt-0.5">
                         {m4UnmarkedFpr}%
