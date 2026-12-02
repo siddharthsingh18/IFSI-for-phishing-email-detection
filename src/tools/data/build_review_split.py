@@ -52,7 +52,7 @@ def _clean_body_is_usable(text: str) -> bool:
 
 
 def _sender_addresses(text: str) -> list[str]:
-    message = Parser(policy=policy.default).parsestr(text)
+    message = Parser(policy=policy.compat32).parsestr(text)
     for header in ("From", "Sender", "Return-Path"):
         addresses = [
             address.casefold()

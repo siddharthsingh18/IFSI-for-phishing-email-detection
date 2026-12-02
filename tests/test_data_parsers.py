@@ -42,6 +42,36 @@ def test_mbox_parses_utf8_body_without_reserializing(tmp_path: Path) -> None:
     assert records[0]["label"] == "phishing"
 
 
+def test_mbox_preserves_malformed_message_id_without_crashing(tmp_path: Path) -> None:
+    path = tmp_path / "malformed-header.mbox"
+    path.write_bytes(
+        b"From sender@example.com Thu Jan  1 00:00:00 1970\n"
+        b"Message-ID: <@msn.com>\n"
+        b"Subject: Malformed header\n\n"
+        b"Body text.\n"
+    )
+
+    records = parse_mbox(path, source="fixture", label="phishing")
+
+    assert len(records) == 1
+    assert "Message-ID: <@msn.com>" in records[0]["text"]
+
+
+def test_mbox_replaces_invalid_encoded_body_bytes(tmp_path: Path) -> None:
+    path = tmp_path / "invalid-body.mbox"
+    path.write_bytes(
+        b"From sender@example.com Thu Jan  1 00:00:00 1970\n"
+        b"Subject: Invalid body byte\n\n"
+        b"Body with invalid byte: \xa9\n"
+    )
+
+    records = parse_mbox(path, source="fixture", label="phishing")
+
+    assert len(records) == 1
+    records[0]["text"].encode("utf-8")
+    assert "\ufffd" in records[0]["text"]
+
+
 def test_csv_round_trip(tmp_path: Path) -> None:
     path = tmp_path / "sample.csv"
     path.write_text("text,label\nhello,legit\nurgent,phishing\n", encoding="utf-8")

@@ -223,7 +223,11 @@ export const LiveTestPage: React.FC = () => {
   useEffect(() => {
     apiClient.getModels().then((catalog) => {
       setModelCatalog(catalog);
-      setModel(catalog.primary_model);
+      const availablePrimary = catalog.available_models.find(
+        (entry) => entry.id === catalog.primary_model && entry.installed !== false
+      );
+      const installedFallback = catalog.available_models.find((entry) => entry.installed);
+      setModel(availablePrimary?.id ?? installedFallback?.id ?? catalog.primary_model);
     }).catch(() => setModelCatalog(null));
   }, []);
 

@@ -401,7 +401,18 @@ def classify_and_compare(req: ClassifyCompareRequest) -> CompareResponse:
     Returns an array of results and a computed consensus/disagreement evaluation.
     """
     email_text = _format_email_text(req.text, req.subject, req.sender)
-    all_results = classify_all_methods(email_text, model=req.model, top_k=req.k, include_archived=req.include_archived)
+    try:
+        all_results = classify_all_methods(
+            email_text,
+            model=req.model,
+            top_k=req.k,
+            include_archived=req.include_archived,
+        )
+    except FileNotFoundError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail=f"Comparison unavailable because required local data is missing: {exc}",
+        ) from exc
     disagreement = evaluate_method_disagreements(all_results)
 
     typed_results_map = {

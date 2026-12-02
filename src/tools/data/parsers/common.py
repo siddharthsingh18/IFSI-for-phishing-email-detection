@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import hashlib
 import re
+from email.errors import HeaderParseError
 from email import policy
 from email.parser import BytesParser
 from pathlib import Path
@@ -18,7 +19,10 @@ def stable_content_id(text: str) -> str:
 
 
 def _email_text(message: Any) -> str:
-    headers = "\n".join(f"{key}: {value}" for key, value in message.items())
+    try:
+        headers = "\n".join(f"{key}: {value}" for key, value in message.items())
+    except (HeaderParseError, IndexError):
+        headers = "\n".join(f"{key}: {value}" for key, value in message.raw_items())
     parts = [
         part for part in message.walk()
         if part.get_content_maintype() == "text"
@@ -30,7 +34,8 @@ def _email_text(message: Any) -> str:
         body = str(preferred.get_content())
     except (LookupError, UnicodeError):
         body = (preferred.get_payload(decode=True) or b"").decode("utf-8", errors="replace")
-    return clean_text(f"{headers}\n\n{body}")
+    text = clean_text(f"{headers}\n\n{body}")
+    return text.encode("utf-8", errors="surrogateescape").decode("utf-8", errors="replace")
 
 
 def _record(text: str, source: str, label: str, path: Path, raw: bytes, **extra: str) -> dict[str, str]:

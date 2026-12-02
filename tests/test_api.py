@@ -67,6 +67,23 @@ def test_cors_headers() -> None:
     assert fallback_port_resp.headers.get("access-control-allow-origin") == "http://localhost:5174"
 
 
+def test_compare_missing_local_data_returns_cors_enabled_service_error(monkeypatch) -> None:
+    def raise_missing_data(*args, **kwargs):
+        raise FileNotFoundError("data/splits/review_seed42/train.jsonl")
+
+    monkeypatch.setattr("api.main.classify_all_methods", raise_missing_data)
+
+    resp = client.post(
+        "/classify/compare",
+        headers={"Origin": "http://localhost:5173"},
+        json={"text": "Synthetic test email."},
+    )
+
+    assert resp.status_code == 503
+    assert "data/splits/review_seed42/train.jsonl" in resp.json()["detail"]
+    assert resp.headers.get("access-control-allow-origin") == "http://localhost:5173"
+
+
 def test_docs_endpoint() -> None:
     resp = client.get("/docs")
     assert resp.status_code == 200

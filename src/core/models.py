@@ -25,7 +25,7 @@ logger = logging.getLogger(__name__)
 @lru_cache(maxsize=1)
 def get_m1_model() -> tuple[TfidfVectorizer, LogisticRegression]:
     """Train and cache the TF-IDF + LogisticRegression baseline model on clean train split."""
-    train_path = DATA_DIR / "splits" / "clean_split_v1" / "train.jsonl"
+    train_path = DATA_DIR / "splits" / "review_seed42" / "train.jsonl"
     if not train_path.is_file():
         raise FileNotFoundError(f"M1 clean training data file not found: {train_path}")
     train_records = read_jsonl(train_path)
