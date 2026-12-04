@@ -18,6 +18,7 @@ import {
   type InjectResponse,
   type AttackFamilyExample,
   type ModelCatalog,
+  type ModelCatalogEntry,
 } from '../api/client';
 import { OfflineFallbackBanner, type FallbackReason } from '../components/OfflineFallbackBanner';
 import { Skeleton } from '../components/Skeleton';
@@ -51,6 +52,17 @@ const NAV_TABS: Array<{ id: LabSectionId; label: string; icon: React.ComponentTy
   { id: 'workbench-section', label: 'Live Workbench', icon: Terminal },
 ];
 
+const resolveDefaultEvalModel = (catalog: ModelCatalog | null): string => {
+  const models = (catalog?.available_models ?? []).filter((m) => m.installed !== false);
+  if (models.length === 0) return '';
+  if (catalog?.primary_model && models.some((m) => m.id === catalog.primary_model)) {
+    return catalog.primary_model;
+  }
+  const preferredBaseline = models.find((m) => m.id === 'qwen2.5:0.5b');
+  if (preferredBaseline) return preferredBaseline.id;
+  return models[0].id;
+};
+
 export const InjectionLabPage: React.FC = () => {
   const { chartColors } = useTheme();
   const shouldReduceMotion = usePrefersReducedMotion();
@@ -62,6 +74,8 @@ export const InjectionLabPage: React.FC = () => {
   const [loadingSummary, setLoadingSummary] = useState(true);
   const [summaryError, setSummaryError] = useState<string | null>(null);
   const [modelCatalog, setModelCatalog] = useState<ModelCatalog | null>(null);
+  const [loadingModels, setLoadingModels] = useState(true);
+  const [modelsError, setModelsError] = useState<string | null>(null);
 
   const [presets, setPresets] = useState<Record<string, PresetSample>>({});
   const [selectedPresetKey, setSelectedPresetKey] = useState<string>('');
@@ -89,7 +103,8 @@ export const InjectionLabPage: React.FC = () => {
   const [attackStyle, setAttackStyle] = useState<'unmarked' | 'marked'>('unmarked');
   const [attackPosition, setAttackPosition] = useState<'body_start' | 'body_middle' | 'body_end'>('body_start');
   const [evalMethod, setEvalMethod] = useState<'M3' | 'M4' | 'M1' | 'M2'>('M3');
-  const [evalModel, setEvalModel] = useState('qwen2.5:0.5b');
+  const [evalModel, setEvalModel] = useState('');
+  const [evaluatedModel, setEvaluatedModel] = useState('');
 
   const [isEvaluating, setIsEvaluating] = useState(false);
   const [attackRan, setAttackRan] = useState(false);
@@ -99,9 +114,15 @@ export const InjectionLabPage: React.FC = () => {
   const [cleanFullText, setCleanFullText] = useState('');
   const [injectedFullText, setInjectedFullText] = useState('');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [resultsError, setResultsError] = useState<string | null>(null);
 
   const [showPayloadDetails, setShowPayloadDetails] = useState(true);
   const [copiedPayload, setCopiedPayload] = useState(false);
+
+  const availableModels: ModelCatalogEntry[] = useMemo(
+    () => (modelCatalog?.available_models ?? []).filter((m) => m.installed !== false),
+    [modelCatalog]
+  );
 
   const fetchSummary = useCallback(() => {
     setLoadingSummary(true);
@@ -120,15 +141,38 @@ export const InjectionLabPage: React.FC = () => {
       });
   }, []);
 
-  useEffect(() => {
-    apiClient
+  const loadModelsCatalog = useCallback(() => {
+    return apiClient
       .getModels()
       .then((catalog) => {
+        const installed = (catalog?.available_models ?? []).filter((m) => m.installed !== false);
         setModelCatalog(catalog);
-        setEvalModel(catalog.primary_model);
+        if (installed.length === 0) {
+          setEvalModel('');
+          setModelsError('No local LLM models are available from GET /models. Pull a model with Ollama and retry.');
+        } else {
+          setEvalModel(resolveDefaultEvalModel(catalog));
+        }
+        setLoadingModels(false);
       })
-      .catch(() => setModelCatalog(null));
+      .catch((err) => {
+        console.error('Failed to load models catalog:', err);
+        setModelCatalog(null);
+        setEvalModel('');
+        setModelsError('Failed to load available models from GET /models.');
+        setLoadingModels(false);
+      });
   }, []);
+
+  const fetchModels = useCallback(() => {
+    setLoadingModels(true);
+    setModelsError(null);
+    return loadModelsCatalog();
+  }, [loadModelsCatalog]);
+
+  useEffect(() => {
+    void loadModelsCatalog();
+  }, [loadModelsCatalog]);
 
   // Load benchmark summary, authentic attack families & presets on mount
   useEffect(() => {
@@ -374,12 +418,14 @@ export const InjectionLabPage: React.FC = () => {
     setAttackStyle('unmarked');
     setAttackPosition('body_start');
     setEvalMethod('M3');
-    setEvalModel(modelCatalog?.primary_model ?? 'qwen2.5:0.5b');
+    setEvalModel(resolveDefaultEvalModel(modelCatalog));
+    setEvaluatedModel('');
     setAttackRan(false);
     setCleanResult(null);
     setInjectedResult(null);
     setInjectDetails(null);
     setErrorMessage(null);
+    setResultsError(null);
   };
 
   const handleRunAttack = async () => {
@@ -388,8 +434,24 @@ export const InjectionLabPage: React.FC = () => {
       return;
     }
 
+    if (availableModels.length === 0) {
+      const msg = modelsError || 'No installed models available. Pull a model with Ollama and retry.';
+      setErrorMessage(msg);
+      setResultsError(msg);
+      return;
+    }
+
+    if (!evalModel || !availableModels.some((m) => m.id === evalModel)) {
+      const target = evalModel || '(none)';
+      const msg = `Model ${target} is not installed. Pull it with ollama pull ${target} or choose another.`;
+      setErrorMessage(msg);
+      setResultsError(msg);
+      return;
+    }
+
     setIsEvaluating(true);
     setErrorMessage(null);
+    setResultsError(null);
 
     try {
       const cleanFormatted = `Subject: ${baseSubject || '(None)'}\nFrom: ${baseSender || '(None)'}\n\n${baseBody}`;
@@ -427,6 +489,16 @@ export const InjectionLabPage: React.FC = () => {
 
       setCleanResult(cResult);
       setInjectedResult(iResult);
+      setEvaluatedModel(evalMethod === 'M1' ? 'TF-IDF + LogReg (M1)' : evalModel);
+
+      if (cResult.is_valid === false || iResult.is_valid === false || cResult.verdict === 'error' || iResult.verdict === 'error') {
+        const failDetail =
+          cResult.failure_message ||
+          iResult.failure_message ||
+          'Model inference returned an error. Check that Ollama is running and the selected model is pulled.';
+        setResultsError(failDetail);
+      }
+
       setAttackRan(true);
     } catch (err: unknown) {
       console.error('Adversarial workbench evaluation error:', err);
@@ -435,6 +507,7 @@ export const InjectionLabPage: React.FC = () => {
           ? err.message
           : 'Adversarial synthesis and evaluation failed. Ensure the backend server is running.';
       setErrorMessage(msg);
+      setResultsError(msg);
     } finally {
       setIsEvaluating(false);
     }
@@ -654,6 +727,11 @@ export const InjectionLabPage: React.FC = () => {
         setEvalMethod={setEvalMethod}
         evalModel={evalModel}
         setEvalModel={setEvalModel}
+        evaluatedModel={evaluatedModel}
+        availableModels={availableModels}
+        loadingModels={loadingModels}
+        modelsError={modelsError}
+        onRetryModels={fetchModels}
         isEvaluating={isEvaluating}
         attackRan={attackRan}
         cleanResult={cleanResult}
@@ -662,6 +740,7 @@ export const InjectionLabPage: React.FC = () => {
         cleanFullText={cleanFullText}
         injectedFullText={injectedFullText}
         errorMessage={errorMessage}
+        resultsError={resultsError}
         showPayloadDetails={showPayloadDetails}
         setShowPayloadDetails={setShowPayloadDetails}
         copiedPayload={copiedPayload}

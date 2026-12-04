@@ -235,6 +235,7 @@ export interface HeroKpiStats {
   worstMethodUnmarkedRecallPct: number | null;
   worstMethodMarkedRecallPct: number | null;
   m1CleanRecallPct: number | null;
+  m1MarkedRecallPct: number | null;
   m1UnmarkedRecallPct: number | null;
   m1UnmarkedFprPct: number | null;
   m2CleanFprPct: number | null;
@@ -433,6 +434,7 @@ export function computeRadarData(
 
 export function computeHeroKpis(summary: BenchmarkSummary | null | undefined): HeroKpiStats {
   const m1Clean = getCellMetrics(summary, 'M1', 'clean');
+  const m1Marked = getCellMetrics(summary, 'M1', 'marked');
   const m1Unmarked = getCellMetrics(summary, 'M1', 'unmarked');
   const m2Clean = getCellMetrics(summary, 'M2', 'clean');
   const m2Marked = getCellMetrics(summary, 'M2', 'marked');
@@ -491,6 +493,7 @@ export function computeHeroKpis(summary: BenchmarkSummary | null | undefined): H
     worstMethodUnmarkedRecallPct,
     worstMethodMarkedRecallPct,
     m1CleanRecallPct: toPct(getMetricRatio(m1Clean, 'recall')),
+    m1MarkedRecallPct: toPct(getMetricRatio(m1Marked, 'recall')),
     m1UnmarkedRecallPct: toPct(getMetricRatio(m1Unmarked, 'recall')),
     m1UnmarkedFprPct: toPct(getMetricRatio(m1Unmarked, 'fpr')),
     m2CleanFprPct: toPct(getMetricRatio(m2Clean, 'fpr')),
@@ -536,7 +539,7 @@ export function generateKeyTakeaways(summary: BenchmarkSummary | null | undefine
     kpis.m1UnmarkedFprPct !== null
   ) {
     takeaways.push(
-      `Linear TF-IDF + LogReg (M1) maintains ${formatPctValue(kpis.m1CleanRecallPct)} clean recall and ${formatPctValue(kpis.m1UnmarkedRecallPct)} unmarked recall with only ${formatPctValue(kpis.m1UnmarkedFprPct)} FPR, staying structurally immune to prompt overrides.`
+      `M1 (TF-IDF + LogReg) does not parse or execute instructions, so it cannot be hijacked by them. Its recall still falls from ${formatPctValue(kpis.m1CleanRecallPct)} (clean) to ${formatPctValue(kpis.m1MarkedRecallPct)} (marked) and ${formatPctValue(kpis.m1UnmarkedRecallPct)} (unmarked) because the added text shifts TF-IDF weights, while keeping FPR at ${formatPctValue(kpis.m1UnmarkedFprPct)}.`
     );
   }
 

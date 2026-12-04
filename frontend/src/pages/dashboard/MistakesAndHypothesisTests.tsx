@@ -14,6 +14,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import type { MistakeRecord, McNemarResponse, McNemarTestResult } from '../../api/client';
 import { COMPARISON_LABELS } from './types';
 import { SignificanceStripChart } from './SignificanceStripChart';
+import { usePrefersReducedMotion } from '../../hooks/usePrefersReducedMotion';
 
 export interface WorstMistakesCardProps {
   isLoading: boolean;
@@ -52,11 +53,12 @@ export const WorstMistakesCard: React.FC<WorstMistakesCardProps> = ({
   expandedMistakeId,
   setExpandedMistakeId,
 }) => {
+  const shouldReduceMotion = usePrefersReducedMotion();
   const [showAllMistakes, setShowAllMistakes] = React.useState(false);
   const displayedMistakes = showAllMistakes ? mistakes : mistakes.slice(0, 10);
 
   return (
-    <Card variant="default" padding="none">
+    <Card variant="default" padding="none" className="min-w-0 overflow-hidden">
         <div
           role="button"
           tabIndex={0}
@@ -95,7 +97,7 @@ export const WorstMistakesCard: React.FC<WorstMistakesCardProps> = ({
               initial={{ height: 0, opacity: 0 }}
               animate={{ height: 'auto', opacity: 1 }}
               exit={{ height: 0, opacity: 0 }}
-              transition={{ duration: 0.25, ease: 'easeInOut' }}
+              transition={{ duration: shouldReduceMotion ? 0 : 0.25, ease: 'easeInOut' }}
               className="overflow-hidden border-t border-slate-800"
             >
               <div className="overflow-x-auto">
@@ -268,10 +270,11 @@ export const HypothesisTestsCard: React.FC<HypothesisTestsCardProps> = ({
   setShowMcNemar,
   sortedMcNemar,
 }) => {
+  const shouldReduceMotion = usePrefersReducedMotion();
   const [showFullTable, setShowFullTable] = React.useState(false);
 
   return (
-    <Card variant="default" padding="none">
+    <Card variant="default" padding="none" className="min-w-0 overflow-hidden">
         <div
           role="button"
           tabIndex={0}
@@ -310,7 +313,7 @@ export const HypothesisTestsCard: React.FC<HypothesisTestsCardProps> = ({
               initial={{ height: 0, opacity: 0 }}
               animate={{ height: 'auto', opacity: 1 }}
               exit={{ height: 0, opacity: 0 }}
-              transition={{ duration: 0.25, ease: 'easeInOut' }}
+              transition={{ duration: shouldReduceMotion ? 0 : 0.25, ease: 'easeInOut' }}
               className="overflow-hidden border-t border-slate-800"
             >
               {/* 1. Horizontal Significance Strip Chart (Visible at a Glance) */}
@@ -353,7 +356,7 @@ export const HypothesisTestsCard: React.FC<HypothesisTestsCardProps> = ({
                     initial={{ height: 0, opacity: 0 }}
                     animate={{ height: 'auto', opacity: 1 }}
                     exit={{ height: 0, opacity: 0 }}
-                    transition={{ duration: 0.25, ease: 'easeInOut' }}
+                    transition={{ duration: shouldReduceMotion ? 0 : 0.25, ease: 'easeInOut' }}
                     className="overflow-hidden border-t border-slate-800"
                   >
                     <div className="overflow-x-auto">

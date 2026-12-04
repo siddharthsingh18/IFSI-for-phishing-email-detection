@@ -589,7 +589,7 @@ export const AttackFamilyExplorer: React.FC<AttackFamilyExplorerProps> = ({
 
               <p className="text-xs text-slate-300 leading-relaxed">
                 Disguised as standard corporate communication artefacts. Semantic reasoning models ingest these as
-                authentic email context, rendering keyword filters obsolete.
+                authentic email context, making simple keyword filters less reliable.
               </p>
 
               {/* Unmarked Example Box */}

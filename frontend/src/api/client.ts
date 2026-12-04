@@ -129,6 +129,7 @@ export interface ModelCatalogEntry {
   description: string;
   artifact: string;
   artifact_complete: boolean;
+  installed?: boolean;
 }
 
 export interface ModelCatalog {

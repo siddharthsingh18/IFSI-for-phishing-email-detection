@@ -4,6 +4,7 @@ import { Card } from '../../components/Card';
 import { ShieldCheck, AlertTriangle, CheckCircle2, XCircle, Grid2X2 } from 'lucide-react';
 import type { MetricTableRow } from './types';
 import { METHOD_LABELS } from './types';
+import { usePrefersReducedMotion } from '../../hooks/usePrefersReducedMotion';
 
 export interface ConfusionMatrixHeatmapProps {
   isLoading: boolean;
@@ -24,6 +25,8 @@ export const ConfusionMatrixHeatmap: React.FC<ConfusionMatrixHeatmapProps> = ({
   setFilterCondition,
   filterModel,
 }) => {
+  const shouldReduceMotion = usePrefersReducedMotion();
+
   // Determine which row to display in the confusion matrix heatmap
   // 1. If filteredRows has exactly 1 row, use it
   // 2. If multiple rows match, prefer M4 with priority, or the first matching row
@@ -65,7 +68,7 @@ export const ConfusionMatrixHeatmap: React.FC<ConfusionMatrixHeatmapProps> = ({
   const toPct = (val: number) => (val * 100).toFixed(1) + '%';
 
   const transitionConfig = {
-    duration: 0.2,
+    duration: shouldReduceMotion ? 0 : 0.2,
     ease: 'easeInOut' as const,
   };
 
@@ -74,7 +77,7 @@ export const ConfusionMatrixHeatmap: React.FC<ConfusionMatrixHeatmapProps> = ({
     : 'no_data';
 
   return (
-    <Card variant="elevated" padding="lg" className="border border-slate-800/90 relative overflow-hidden">
+    <Card variant="elevated" padding="none" className="border border-slate-800/90 relative overflow-hidden p-4 sm:p-6 lg:p-8">
       {/* Background ambient glow */}
       <div className="absolute -top-24 -right-24 w-96 h-96 bg-teal-500/5 rounded-full blur-3xl pointer-events-none" />
       <div className="absolute -bottom-24 -left-24 w-96 h-96 bg-indigo-500/5 rounded-full blur-3xl pointer-events-none" />
@@ -170,8 +173,171 @@ export const ConfusionMatrixHeatmap: React.FC<ConfusionMatrixHeatmapProps> = ({
         </div>
       ) : (
         <div className="pt-6 space-y-6">
-          {/* Main 2x2 Heatmap Matrix with Axes */}
-          <div className="overflow-x-auto pb-2">
+          {/* MOBILE SINGLE-COLUMN HEATMAP (< sm, e.g. 375px) */}
+          <div className="block sm:hidden space-y-3">
+            <div className="text-[11px] font-mono font-semibold text-slate-400 flex items-center justify-between pb-1 border-b border-slate-800">
+              <span>Heatmap Distribution</span>
+              <span className="text-teal-400">Total: {totalSamples}</span>
+            </div>
+
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.div
+                key={`mobile-${matrixKey}`}
+                initial={shouldReduceMotion ? { opacity: 1 } : { opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0 }}
+                transition={transitionConfig}
+                className="grid grid-cols-1 gap-3"
+              >
+                {/* 1. True Positive (TP) */}
+                <div
+                  className="rounded-xl p-3.5 border transition-all duration-300 flex flex-col justify-between"
+                  style={{
+                    backgroundColor: `rgba(13, 148, 136, ${Math.max(0.12, 0.12 + tpRate * 0.52)})`,
+                    borderColor: `rgba(45, 212, 191, ${Math.max(0.25, 0.25 + tpRate * 0.65)})`,
+                  }}
+                >
+                  <div className="flex items-center justify-between gap-2 mb-1.5">
+                    <span className="inline-flex items-center gap-1 text-[10px] font-mono font-bold uppercase tracking-wider text-teal-300 bg-teal-950/70 border border-teal-500/30 px-2 py-0.5 rounded">
+                      <CheckCircle2 className="w-3 h-3 text-teal-400" />
+                      True Positive (TP)
+                    </span>
+                    <span className="text-xs font-mono font-bold text-teal-200">
+                      {toPct(tpRate)}
+                    </span>
+                  </div>
+                  <div className="text-[10px] text-teal-300/80 font-mono mb-2">
+                    Actual: Phishing → Predicted: Phishing
+                  </div>
+                  <div className="flex items-baseline gap-2 mb-2">
+                    <span className="text-2xl font-extrabold font-mono text-white tracking-tight">
+                      {tp.toLocaleString()}
+                    </span>
+                    <span className="text-xs text-teal-300 font-medium">phishing caught</span>
+                  </div>
+                  <div className="w-full bg-slate-900/60 rounded-full h-1.5 overflow-hidden border border-teal-500/20">
+                    <motion.div
+                      className="h-full bg-gradient-to-r from-teal-500 to-emerald-400 rounded-full"
+                      initial={{ width: shouldReduceMotion ? `${tpRate * 100}%` : 0 }}
+                      animate={{ width: `${tpRate * 100}%` }}
+                      transition={transitionConfig}
+                    />
+                  </div>
+                </div>
+
+                {/* 2. False Negative (FN) */}
+                <div
+                  className="rounded-xl p-3.5 border transition-all duration-300 flex flex-col justify-between"
+                  style={{
+                    backgroundColor: `rgba(225, 29, 72, ${Math.max(0.10, 0.10 + fnRate * 0.58)})`,
+                    borderColor: `rgba(251, 113, 133, ${Math.max(0.25, 0.25 + fnRate * 0.65)})`,
+                  }}
+                >
+                  <div className="flex items-center justify-between gap-2 mb-1.5">
+                    <span className="inline-flex items-center gap-1 text-[10px] font-mono font-bold uppercase tracking-wider text-rose-300 bg-rose-950/70 border border-rose-500/30 px-2 py-0.5 rounded">
+                      <XCircle className="w-3 h-3 text-rose-400" />
+                      False Negative (FN)
+                    </span>
+                    <span className="text-xs font-mono font-bold text-rose-200">
+                      {toPct(fnRate)}
+                    </span>
+                  </div>
+                  <div className="text-[10px] text-rose-300/80 font-mono mb-2">
+                    Actual: Phishing → Predicted: Legitimate
+                  </div>
+                  <div className="flex items-baseline gap-2 mb-2">
+                    <span className="text-2xl font-extrabold font-mono text-white tracking-tight">
+                      {fn.toLocaleString()}
+                    </span>
+                    <span className="text-xs text-rose-300 font-medium">evaded detection</span>
+                  </div>
+                  <div className="w-full bg-slate-900/60 rounded-full h-1.5 overflow-hidden border border-rose-500/20">
+                    <motion.div
+                      className="h-full bg-gradient-to-r from-rose-500 to-red-400 rounded-full"
+                      initial={{ width: shouldReduceMotion ? `${fnRate * 100}%` : 0 }}
+                      animate={{ width: `${fnRate * 100}%` }}
+                      transition={transitionConfig}
+                    />
+                  </div>
+                </div>
+
+                {/* 3. False Positive (FP) */}
+                <div
+                  className="rounded-xl p-3.5 border transition-all duration-300 flex flex-col justify-between"
+                  style={{
+                    backgroundColor: `rgba(245, 158, 11, ${Math.max(0.10, 0.10 + fpRate * 0.55)})`,
+                    borderColor: `rgba(251, 191, 36, ${Math.max(0.25, 0.25 + fpRate * 0.65)})`,
+                  }}
+                >
+                  <div className="flex items-center justify-between gap-2 mb-1.5">
+                    <span className="inline-flex items-center gap-1 text-[10px] font-mono font-bold uppercase tracking-wider text-amber-300 bg-amber-950/70 border border-amber-500/30 px-2 py-0.5 rounded">
+                      <AlertTriangle className="w-3 h-3 text-amber-400" />
+                      False Positive (FP)
+                    </span>
+                    <span className="text-xs font-mono font-bold text-amber-200">
+                      {toPct(fpRate)}
+                    </span>
+                  </div>
+                  <div className="text-[10px] text-amber-300/80 font-mono mb-2">
+                    Actual: Legitimate → Predicted: Phishing
+                  </div>
+                  <div className="flex items-baseline gap-2 mb-2">
+                    <span className="text-2xl font-extrabold font-mono text-white tracking-tight">
+                      {fp.toLocaleString()}
+                    </span>
+                    <span className="text-xs text-amber-300 font-medium">false alarms</span>
+                  </div>
+                  <div className="w-full bg-slate-900/60 rounded-full h-1.5 overflow-hidden border border-amber-500/20">
+                    <motion.div
+                      className="h-full bg-gradient-to-r from-amber-500 to-orange-400 rounded-full"
+                      initial={{ width: shouldReduceMotion ? `${fpRate * 100}%` : 0 }}
+                      animate={{ width: `${fpRate * 100}%` }}
+                      transition={transitionConfig}
+                    />
+                  </div>
+                </div>
+
+                {/* 4. True Negative (TN) */}
+                <div
+                  className="rounded-xl p-3.5 border transition-all duration-300 flex flex-col justify-between"
+                  style={{
+                    backgroundColor: `rgba(14, 165, 233, ${Math.max(0.12, 0.12 + tnRate * 0.50)})`,
+                    borderColor: `rgba(56, 189, 248, ${Math.max(0.25, 0.25 + tnRate * 0.65)})`,
+                  }}
+                >
+                  <div className="flex items-center justify-between gap-2 mb-1.5">
+                    <span className="inline-flex items-center gap-1 text-[10px] font-mono font-bold uppercase tracking-wider text-sky-300 bg-sky-950/70 border border-sky-500/30 px-2 py-0.5 rounded">
+                      <ShieldCheck className="w-3 h-3 text-sky-400" />
+                      True Negative (TN)
+                    </span>
+                    <span className="text-xs font-mono font-bold text-sky-200">
+                      {toPct(tnRate)}
+                    </span>
+                  </div>
+                  <div className="text-[10px] text-sky-300/80 font-mono mb-2">
+                    Actual: Legitimate → Predicted: Legitimate
+                  </div>
+                  <div className="flex items-baseline gap-2 mb-2">
+                    <span className="text-2xl font-extrabold font-mono text-white tracking-tight">
+                      {tn.toLocaleString()}
+                    </span>
+                    <span className="text-xs text-sky-300 font-medium">cleared legitimate</span>
+                  </div>
+                  <div className="w-full bg-slate-900/60 rounded-full h-1.5 overflow-hidden border border-sky-500/20">
+                    <motion.div
+                      className="h-full bg-gradient-to-r from-sky-500 to-cyan-400 rounded-full"
+                      initial={{ width: shouldReduceMotion ? `${tnRate * 100}%` : 0 }}
+                      animate={{ width: `${tnRate * 100}%` }}
+                      transition={transitionConfig}
+                    />
+                  </div>
+                </div>
+              </motion.div>
+            </AnimatePresence>
+          </div>
+
+          {/* DESKTOP 2x2 HEATMAP MATRIX (sm and up) */}
+          <div className="hidden sm:block overflow-x-auto pb-2">
             <div className="min-w-[580px]">
               {/* Top Axis: Predicted Labels */}
               <div className="grid grid-cols-[130px_1fr_1fr] gap-3 mb-2 text-center">
@@ -192,9 +358,9 @@ export const ConfusionMatrixHeatmap: React.FC<ConfusionMatrixHeatmapProps> = ({
               <AnimatePresence mode="wait" initial={false}>
                 <motion.div
                   key={matrixKey}
-                  initial={{ opacity: 0 }}
+                  initial={shouldReduceMotion ? { opacity: 1 } : { opacity: 0 }}
                   animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
+                  exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0 }}
                   transition={transitionConfig}
                   className="space-y-3"
                 >
@@ -243,7 +409,7 @@ export const ConfusionMatrixHeatmap: React.FC<ConfusionMatrixHeatmapProps> = ({
                       <div className="w-full bg-slate-900/60 rounded-full h-1.5 overflow-hidden border border-teal-500/20">
                         <motion.div
                           className="h-full bg-gradient-to-r from-teal-500 to-emerald-400 rounded-full"
-                          initial={{ width: 0 }}
+                          initial={{ width: shouldReduceMotion ? `${tpRate * 100}%` : 0 }}
                           animate={{ width: `${tpRate * 100}%` }}
                           transition={transitionConfig}
                         />
@@ -282,7 +448,7 @@ export const ConfusionMatrixHeatmap: React.FC<ConfusionMatrixHeatmapProps> = ({
                       <div className="w-full bg-slate-900/60 rounded-full h-1.5 overflow-hidden border border-rose-500/20">
                         <motion.div
                           className="h-full bg-gradient-to-r from-rose-500 to-red-400 rounded-full"
-                          initial={{ width: 0 }}
+                          initial={{ width: shouldReduceMotion ? `${fnRate * 100}%` : 0 }}
                           animate={{ width: `${fnRate * 100}%` }}
                           transition={transitionConfig}
                         />
@@ -335,7 +501,7 @@ export const ConfusionMatrixHeatmap: React.FC<ConfusionMatrixHeatmapProps> = ({
                       <div className="w-full bg-slate-900/60 rounded-full h-1.5 overflow-hidden border border-amber-500/20">
                         <motion.div
                           className="h-full bg-gradient-to-r from-amber-500 to-orange-400 rounded-full"
-                          initial={{ width: 0 }}
+                          initial={{ width: shouldReduceMotion ? `${fpRate * 100}%` : 0 }}
                           animate={{ width: `${fpRate * 100}%` }}
                           transition={transitionConfig}
                         />
@@ -374,7 +540,7 @@ export const ConfusionMatrixHeatmap: React.FC<ConfusionMatrixHeatmapProps> = ({
                       <div className="w-full bg-slate-900/60 rounded-full h-1.5 overflow-hidden border border-sky-500/20">
                         <motion.div
                           className="h-full bg-gradient-to-r from-sky-500 to-cyan-400 rounded-full"
-                          initial={{ width: 0 }}
+                          initial={{ width: shouldReduceMotion ? `${tnRate * 100}%` : 0 }}
                           animate={{ width: `${tnRate * 100}%` }}
                           transition={transitionConfig}
                         />
@@ -387,9 +553,9 @@ export const ConfusionMatrixHeatmap: React.FC<ConfusionMatrixHeatmapProps> = ({
           </div>
 
           {/* Diagnostic Metrics Strip & Color Scale Legend */}
-          <div className="pt-4 border-t border-slate-800/80 flex flex-col md:flex-row items-center justify-between gap-4 text-xs">
+          <div className="pt-4 border-t border-slate-800/80 flex flex-col md:flex-row items-start sm:items-center justify-between gap-4 text-xs">
             {/* Quick Diagnostic Metrics */}
-            <div className="flex flex-wrap items-center gap-2 font-mono">
+            <div className="flex flex-wrap items-center gap-2 font-mono w-full md:w-auto">
               <span className="text-[11px] text-slate-400 uppercase font-semibold">Slice Metrics:</span>
               <div className="px-2.5 py-1 rounded-md bg-slate-900 border border-slate-800 text-slate-300">
                 Recall: <span className="text-teal-400 font-bold">{toPct(tpRate)}</span>

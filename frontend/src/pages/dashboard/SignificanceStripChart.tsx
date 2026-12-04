@@ -4,6 +4,7 @@ import { Badge } from '../../components/Badge';
 import { CheckCircle2, XCircle, Info, Sparkles } from 'lucide-react';
 import type { McNemarTestResult } from '../../api/client';
 import { COMPARISON_LABELS } from './types';
+import { usePrefersReducedMotion } from '../../hooks/usePrefersReducedMotion';
 
 export interface SignificanceStripChartProps {
   sortedMcNemar: Array<[string, McNemarTestResult]>;
@@ -18,6 +19,7 @@ export const SignificanceStripChart: React.FC<SignificanceStripChartProps> = ({
   sortedMcNemar,
   isLoading = false,
 }) => {
+  const shouldReduceMotion = usePrefersReducedMotion();
   const [hoveredKey, setHoveredKey] = useState<string | null>(null);
 
   const thresholdPct = (THRESHOLD_NEG_LOG10 / MAX_AXIS_NEG_LOG10) * 100; // ~5.42%
@@ -70,7 +72,7 @@ export const SignificanceStripChart: React.FC<SignificanceStripChartProps> = ({
       </div>
 
       {/* Main Chart Area */}
-      <div className="overflow-x-auto pb-2">
+      <div className="overflow-x-auto pb-2 overscroll-x-contain scrollbar-thin">
         <div className="min-w-[680px] space-y-2.5">
           {/* Axis Scale Header */}
           <div className="grid grid-cols-[220px_1fr_170px] gap-3 text-[10px] font-mono text-slate-400 items-end pb-1 border-b border-slate-800/60">
@@ -172,13 +174,17 @@ export const SignificanceStripChart: React.FC<SignificanceStripChartProps> = ({
 
                   {/* The Horizontal Bar */}
                   <motion.div
-                    initial={{ width: 0 }}
+                    initial={{ width: shouldReduceMotion ? `${barPct}%` : 0 }}
                     animate={{ width: `${barPct}%` }}
-                    transition={{
-                      duration: 0.55,
-                      delay: Math.min(0.4, index * 0.04),
-                      ease: 'easeOut',
-                    }}
+                    transition={
+                      shouldReduceMotion
+                        ? { duration: 0 }
+                        : {
+                            duration: 0.55,
+                            delay: Math.min(0.4, index * 0.04),
+                            ease: 'easeOut',
+                          }
+                    }
                     className={`relative h-full rounded-md flex items-center justify-end pr-2 transition-colors ${
                       isSig
                         ? 'bg-gradient-to-r from-teal-600 via-teal-500 to-emerald-400 shadow-[0_0_12px_rgba(20,184,166,0.35)]'
@@ -234,6 +240,9 @@ export const SignificanceStripChart: React.FC<SignificanceStripChartProps> = ({
             );
           })}
         </div>
+      </div>
+      <div className="sm:hidden flex items-center justify-end text-[10px] text-teal-400/90 font-mono -mt-3 pb-1">
+        <span>Swipe horizontally to inspect all comparisons →</span>
       </div>
 
       {/* Explanatory Footnote */}

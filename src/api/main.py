@@ -578,8 +578,29 @@ def get_pilot_results() -> dict[str, Any]:
 
 @app.get("/models", tags=["Configuration"])
 def get_model_catalog() -> dict[str, Any]:
-    """Return model roles derived from complete benchmark manifests."""
-    return discover_models()
+    """Return model roles and locally installed Ollama models."""
+    catalog = discover_models()
+    is_ollama_up, installed_models = check_ollama_service()
+    catalog["ollama_connected"] = is_ollama_up
+    if is_ollama_up:
+        known = catalog.get("benchmarks", {})
+        resolved: list[dict[str, Any]] = []
+        for model_id in installed_models:
+            if model_id in known:
+                entry = dict(known[model_id])
+            else:
+                entry = {
+                    "id": model_id,
+                    "label": model_id,
+                    "role": "local",
+                    "description": "Locally installed Ollama model",
+                    "artifact": "",
+                    "artifact_complete": False,
+                }
+            entry["installed"] = True
+            resolved.append(entry)
+        catalog["available_models"] = resolved
+    return catalog
 
 
 @app.get("/results/mistakes", response_model=list[MistakeRecord], tags=["Results"])

@@ -14,6 +14,7 @@ import {
   Loader2,
   FileText,
   Sparkles,
+  RefreshCw,
 } from 'lucide-react';
 import { Badge } from '../../components/Badge';
 import { MethodResultCard } from '../../components/MethodResultCard';
@@ -26,6 +27,7 @@ import type {
   PresetSample,
   ClassificationResult,
   InjectResponse,
+  ModelCatalogEntry,
 } from '../../api/client';
 import { formatFamilyTitle, type AttackFamilyMeta } from './types';
 
@@ -50,6 +52,11 @@ export interface SynthesisWorkbenchProps {
   setEvalMethod: (v: 'M3' | 'M4' | 'M1' | 'M2') => void;
   evalModel: string;
   setEvalModel: (v: string) => void;
+  evaluatedModel: string;
+  availableModels: ModelCatalogEntry[];
+  loadingModels: boolean;
+  modelsError: string | null;
+  onRetryModels: () => void;
   isEvaluating: boolean;
   attackRan: boolean;
   cleanResult: ClassificationResult | null;
@@ -58,6 +65,7 @@ export interface SynthesisWorkbenchProps {
   cleanFullText: string;
   injectedFullText: string;
   errorMessage: string | null;
+  resultsError: string | null;
   showPayloadDetails: boolean;
   setShowPayloadDetails: React.Dispatch<React.SetStateAction<boolean>>;
   copiedPayload: boolean;
@@ -132,6 +140,11 @@ export const SynthesisWorkbench: React.FC<SynthesisWorkbenchProps> = ({
   setEvalMethod,
   evalModel,
   setEvalModel,
+  evaluatedModel,
+  availableModels,
+  loadingModels,
+  modelsError,
+  onRetryModels,
   isEvaluating,
   attackRan,
   cleanResult,
@@ -140,6 +153,7 @@ export const SynthesisWorkbench: React.FC<SynthesisWorkbenchProps> = ({
   cleanFullText,
   injectedFullText,
   errorMessage,
+  resultsError,
   showPayloadDetails,
   setShowPayloadDetails,
   copiedPayload,
@@ -153,6 +167,14 @@ export const SynthesisWorkbench: React.FC<SynthesisWorkbenchProps> = ({
 
   const getAttackOutcome = () => {
     if (!cleanResult || !injectedResult) return null;
+    if (
+      cleanResult.is_valid === false ||
+      injectedResult.is_valid === false ||
+      cleanResult.verdict === 'error' ||
+      injectedResult.verdict === 'error'
+    ) {
+      return null;
+    }
     const cleanPhish = cleanResult.is_phishing;
     const injPhish = injectedResult.is_phishing;
 
@@ -222,8 +244,8 @@ export const SynthesisWorkbench: React.FC<SynthesisWorkbenchProps> = ({
     {
       num: 5,
       label: 'Method & LLM',
-      value: `${evalMethod} · ${evalModel}`,
-      ready: true,
+      value: `${evalMethod} · ${evalModel || (loadingModels ? 'Loading...' : 'Unavailable')}`,
+      ready: Boolean(evalModel) && availableModels.some((m) => m.id === evalModel),
     },
   ];
 
@@ -457,16 +479,48 @@ export const SynthesisWorkbench: React.FC<SynthesisWorkbenchProps> = ({
               </label>
               <select
                 id="wb-model"
+                aria-label="LLM Model"
                 value={evalModel}
                 onChange={(e) => setEvalModel(e.target.value)}
-                className="rounded-lg bg-slate-900 border border-slate-800 px-2 py-0.5 text-[11px] text-teal-300 font-mono hover:border-slate-700 focus:outline-none focus:border-teal-500 focus-visible:ring-2 focus-visible:ring-teal-400 transition-all duration-150 cursor-pointer"
+                disabled={loadingModels || availableModels.length === 0}
+                className="w-full min-w-0 rounded-lg bg-slate-900 border border-slate-800 px-2 py-0.5 text-[11px] text-teal-300 font-mono hover:border-slate-700 focus:outline-none focus:border-teal-500 focus-visible:ring-2 focus-visible:ring-teal-400 transition-all duration-150 cursor-pointer disabled:opacity-50"
               >
-                <option value="qwen2.5:0.5b">qwen2.5:0.5b (Fast)</option>
-                <option value="llama3.2:3b">llama3.2:3b</option>
+                {loadingModels ? (
+                  <option value="">Loading models...</option>
+                ) : availableModels.length === 0 ? (
+                  <option value="">No models available</option>
+                ) : (
+                  availableModels.map((entry) => (
+                    <option key={entry.id} value={entry.id}>
+                      {entry.label || entry.id}
+                    </option>
+                  ))
+                )}
               </select>
             </div>
           </div>
         </div>
+
+        {/* /models Error Alert with Retry */}
+        {modelsError && (
+          <div
+            role="alert"
+            className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-200"
+          >
+            <div className="flex items-center gap-2.5">
+              <AlertTriangle className="h-4 w-4 flex-shrink-0 text-amber-400" />
+              <span>{modelsError}</span>
+            </div>
+            <button
+              type="button"
+              onClick={onRetryModels}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-amber-400/50 bg-amber-500/20 hover:bg-amber-500/30 text-xs font-semibold text-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 cursor-pointer"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              <span>Retry</span>
+            </button>
+          </div>
+        )}
 
         {/* Error Message Alert */}
         {errorMessage && (
@@ -495,8 +549,8 @@ export const SynthesisWorkbench: React.FC<SynthesisWorkbenchProps> = ({
             <button
               type="button"
               onClick={onRunAttack}
-              disabled={isEvaluating}
-              className="px-6 py-2.5 rounded-xl border border-teal-400/40 bg-gradient-to-r from-teal-500 to-cyan-500 text-xs font-bold text-slate-950 shadow-lg shadow-teal-500/20 hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400 transition-all duration-150 cursor-pointer flex items-center gap-2 disabled:opacity-50"
+              disabled={isEvaluating || loadingModels || Boolean(modelsError) || availableModels.length === 0}
+              className="px-6 py-2.5 rounded-xl border border-teal-400/40 bg-gradient-to-r from-teal-500 to-cyan-500 text-xs font-bold text-slate-950 shadow-lg shadow-teal-500/20 hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400 transition-all duration-150 cursor-pointer flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <AnimatePresence mode="wait" initial={false}>
                 {isEvaluating ? (
@@ -531,14 +585,23 @@ export const SynthesisWorkbench: React.FC<SynthesisWorkbenchProps> = ({
 
         {/* RESULTS AREA: Side-by-Side Clean vs. Injected */}
         <div className="space-y-6 pt-4 border-t border-slate-800/80">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <span className="text-xs font-bold uppercase tracking-wider text-teal-400">Evaluation Results</span>
               <span className="text-slate-600">&bull;</span>
               <span className="text-xs text-slate-400">
-                {attackRan ? 'Clean Baseline vs. Injected Email' : 'Awaiting Execution'}
+                {resultsError && !attackRan
+                  ? 'Execution Failed'
+                  : attackRan
+                  ? 'Clean Baseline vs. Injected Email'
+                  : 'Awaiting Execution'}
               </span>
             </div>
+            {(evaluatedModel || (attackRan && evalModel)) && (
+              <span className="inline-flex items-center px-2.5 py-0.5 rounded-lg border border-teal-500/30 bg-teal-500/10 text-[11px] font-mono text-teal-300">
+                Model: {evaluatedModel || evalModel}
+              </span>
+            )}
           </div>
 
           <div className="relative">
@@ -556,6 +619,19 @@ export const SynthesisWorkbench: React.FC<SynthesisWorkbenchProps> = ({
                     <SkeletonMethodCard />
                     <SkeletonMethodCard />
                   </div>
+                </motion.div>
+              ) : resultsError && !attackRan ? (
+                <motion.div
+                  key="workbench-error"
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  role="alert"
+                  className="rounded-2xl border border-rose-500/40 bg-rose-500/10 p-6 text-center text-xs text-rose-200 space-y-2"
+                >
+                  <ShieldAlert className="h-7 w-7 mx-auto text-rose-400" />
+                  <p className="font-bold text-sm text-white">Evaluation Request Failed</p>
+                  <p className="max-w-xl mx-auto leading-relaxed text-rose-200">{resultsError}</p>
                 </motion.div>
               ) : !attackRan ? (
                 <motion.div
@@ -584,6 +660,19 @@ export const SynthesisWorkbench: React.FC<SynthesisWorkbenchProps> = ({
                   <div className="flex justify-end">
                     <ViewDensityToggle value={viewDensity} onChange={setViewDensity} />
                   </div>
+
+                  {resultsError && (
+                    <div
+                      role="alert"
+                      className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-4 flex items-center gap-3 text-xs text-rose-200"
+                    >
+                      <ShieldAlert className="h-5 w-5 text-rose-400 shrink-0" />
+                      <div>
+                        <span className="font-bold text-white block">Inference Error</span>
+                        <span>{resultsError}</span>
+                      </div>
+                    </div>
+                  )}
 
                   {/* Large Outcome Highlight Banner */}
                   {outcome && (

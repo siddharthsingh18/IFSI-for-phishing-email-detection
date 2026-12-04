@@ -343,12 +343,17 @@ describe('ComparisonResults', () => {
     expect(text).toContain('72.1%');
     expect(text).toContain('76.9%');
 
-    // Computed M1 clean recall
+    // Computed M1 clean & marked recall
     expect(text).toContain('94.5%');
+    expect(text).toContain('90.6%');
 
     // Computed M2 reliability & over-flagging
     expect(text).toContain('92.4%');
     expect(text).toContain('11.1%–12.3%');
+
+    // M1 takeaway explains TF-IDF behavior without overclaiming "immune"
+    expect(text.toLowerCase()).not.toContain('immune');
+    expect(text).toContain('keeping FPR at 0.3%');
 
     // Verify no old hardcoded wrong values remain
     expect(text).not.toContain('89.8% → 21.1%');
