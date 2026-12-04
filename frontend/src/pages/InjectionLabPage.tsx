@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import {
   apiClient,
+  ApiError,
   type BenchmarkSummary,
   type PresetSample,
   type ClassificationResult,
@@ -18,7 +19,7 @@ import {
   type AttackFamilyExample,
   type ModelCatalog,
 } from '../api/client';
-import { OfflineFallbackBanner } from '../components/OfflineFallbackBanner';
+import { OfflineFallbackBanner, type FallbackReason } from '../components/OfflineFallbackBanner';
 import { Skeleton } from '../components/Skeleton';
 import { motion } from 'framer-motion';
 import { fadeInUp } from '../lib/motion';
@@ -69,6 +70,7 @@ export const InjectionLabPage: React.FC = () => {
   const [familyExamples, setFamilyExamples] = useState<Record<string, AttackFamilyExample> | null>(null);
   const [isUsingFallback, setIsUsingFallback] = useState<boolean>(false);
   const [activeSection, setActiveSection] = useState<LabSectionId>('explainer-section');
+  const [fallbackReason, setFallbackReason] = useState<FallbackReason>('cached_data');
 
   // =========================================================================
   // SECTION 1: EXPLORER STATE
@@ -143,6 +145,7 @@ export const InjectionLabPage: React.FC = () => {
       .catch((err) => {
         console.error('Failed to load benchmark summary:', err);
         if (!mounted) return;
+        setFallbackReason(err instanceof ApiError && err.status === 404 ? 'benchmark_unavailable' : 'backend_unavailable');
         setIsUsingFallback(true);
         setSummaryError('Failed to load benchmark summary data from GET /results/summary.');
         setLoadingSummary(false);
@@ -164,6 +167,7 @@ export const InjectionLabPage: React.FC = () => {
       .catch((err) => {
         console.warn('Could not fetch remote injection examples; using dataset fallbacks:', err);
         if (!mounted) return;
+        setFallbackReason(err instanceof ApiError && err.status === 404 ? 'benchmark_unavailable' : 'backend_unavailable');
         setIsUsingFallback(true);
       });
 
@@ -189,6 +193,7 @@ export const InjectionLabPage: React.FC = () => {
         console.error('Failed to load presets:', err);
         if (!mounted) return;
         setLoadingPresets(false);
+        setFallbackReason(err instanceof ApiError && err.status === 404 ? 'benchmark_unavailable' : 'backend_unavailable');
         setIsUsingFallback(true);
       });
 
@@ -451,7 +456,12 @@ export const InjectionLabPage: React.FC = () => {
       className="space-y-12 pb-16"
     >
       {/* Unmissable Fallback Warning Banner */}
-      {isUsingFallback && <OfflineFallbackBanner onRetry={() => window.location.reload()} />}
+      {isUsingFallback && (
+        <OfflineFallbackBanner
+          reason={fallbackReason}
+          onRetry={() => window.location.reload()}
+        />
+      )}
 
       {/* PAGE HERO & 4 KPI CARDS */}
       <header className="space-y-6">

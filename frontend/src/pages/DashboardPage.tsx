@@ -2,6 +2,7 @@ import React, { useEffect, useState, useMemo, useRef } from 'react';
 import { BarChart3, Layers } from 'lucide-react';
 import {
   apiClient,
+  ApiError,
   type BenchmarkSummary,
   type McNemarResponse,
   type MistakeRecord,
@@ -9,7 +10,7 @@ import {
   type PilotKSweepSummary,
   type PilotSummary,
 } from '../api/client';
-import { OfflineFallbackBanner } from '../components/OfflineFallbackBanner';
+import { OfflineFallbackBanner, type FallbackReason } from '../components/OfflineFallbackBanner';
 import { Card } from '../components/Card';
 import { Badge } from '../components/Badge';
 import { motion, useInView } from 'framer-motion';
@@ -49,6 +50,7 @@ export const DashboardPage: React.FC = () => {
   const [mistakes, setMistakes] = useState<MistakeRecord[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isUsingFallback, setIsUsingFallback] = useState(false);
+  const [fallbackReason, setFallbackReason] = useState<FallbackReason>('cached_data');
 
   // Reactive Filter States
   const [filterMethod, setFilterMethod] = useState<string>('all');
@@ -90,6 +92,7 @@ export const DashboardPage: React.FC = () => {
       .catch((err) => {
         console.error('Failed to load dashboard benchmark data:', err);
         if (!mounted) return;
+        setFallbackReason(err instanceof ApiError && err.status === 404 ? 'benchmark_unavailable' : 'backend_unavailable');
         setIsUsingFallback(true);
         setIsLoading(false);
       });
@@ -340,7 +343,12 @@ export const DashboardPage: React.FC = () => {
       className="space-y-16 pb-16 max-w-7xl mx-auto"
     >
       {/* Unmissable Fallback Warning Banner */}
-      {isUsingFallback && <OfflineFallbackBanner onRetry={() => window.location.reload()} />}
+      {isUsingFallback && (
+        <OfflineFallbackBanner
+          reason={fallbackReason}
+          onRetry={() => window.location.reload()}
+        />
+      )}
 
       {/* Page Header */}
       <div>
